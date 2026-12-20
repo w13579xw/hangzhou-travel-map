@@ -21,6 +21,13 @@ async function allow(id:string,limit:number,seconds:number){
 }
 type Member={owner:string,password_hash:string,salt:string}
 type Challenge={purpose:string,salt:string,proof:string}
+async function newSession(key:string,proof:string){
+ const token=random()
+ const issued=await db().prepare(`INSERT INTO sessions(digest,owner,expires)
+  SELECT ?,owner,? FROM members WHERE phone_key=? AND password_hash=?`)
+  .bind(hash(token),Date.now()+age*1000,key,proof).run()
+ return issued.meta.changes?reply({ok:true},200,token):fail('密码已变更，请重新登录',409)
+}
 async function processAuth(req:Request){
  if(req.headers.get('x-hushan')!=='map'||req.headers.get('sec-fetch-site')==='cross-site'||
    req.headers.get('content-type')?.split(';')[0]!=='application/json')return fail('请从地图页面操作',403)
@@ -42,19 +49,25 @@ async function processAuth(req:Request){
   if(digest)await db().prepare('DELETE FROM sessions WHERE digest=?').bind(digest).run()
   return reply({ok:true},200,'')
  }
- if(!smsReady())return fail('短信服务尚未开通，暂时无法注册或登录',503)
+ if(!settings.AUTH_PHONE_KEY||settings.AUTH_PHONE_KEY.length<32)return fail('账号服务暂不可用',503)
+ if(action!=='login'&&!smsReady())return fail('短信服务尚未开通，暂时无法注册或找回密码',503)
  if(typeof phone!=='string'||!/^1[3-9][0-9]{9}$/.test(phone))return fail('请输入中国大陆手机号')
  const key=mac(settings.AUTH_PHONE_KEY!,'86:'+phone)
  const ip=mac(settings.AUTH_PHONE_KEY!,'ip:'+(req.headers.get('cf-connecting-ip')||'shared'))
- if(action==='send'){
-  if(!['register','login'].includes(purpose)||typeof password!=='string'||password.length<10||
+ if(action==='login'||action==='send'){
+  if(action==='send'&&!['register','reset'].includes(purpose))return fail('请选择注册或找回密码')
+  if(typeof password!=='string'||password.length<10||
     password.length>128||!password.trim()||password===phone)return fail('密码需为 10 至 128 个字符，不能与手机号相同')
   if(!await allow('attempt-ip:'+ip,30,600)||!await allow('attempt:'+key,8,600))return frequent()
   const member=await db().prepare('SELECT owner,password_hash,salt FROM members WHERE phone_key=?').bind(key).first<Member>()
-  const salt=member?.salt||random()
+  const salt=action==='login'&&member?member.salt:random()
   const proof=scryptSync(password,salt,32,{N:32768,r:8,p:3,maxmem:48*1024*1024})
-  if(purpose==='login'?(!member||!timingSafeEqual(proof,Buffer.from(member.password_hash,'hex'))):!!member)
-   return fail('手机号或密码不正确，或该手机号已注册。请检查登录或注册选项。',401)
+  if(action==='login'){
+   if(!member||!timingSafeEqual(proof,Buffer.from(member.password_hash,'hex')))
+    return fail('手机号或密码不正确',401)
+   return newSession(key,member.password_hash)
+  }
+  if((purpose==='register')===Boolean(member))return fail('请检查手机号和所选操作，已注册的账号可直接登录或找回密码')
   if(!await allow('cooldown:'+key,1,60)||!await allow('daily:'+key,8,86400)||
     !await allow('ip:'+ip,12,3600)||!await allow('total',100,86400))return frequent()
   const token=random(),nonce=hash(token).slice(0,32)
@@ -78,21 +91,19 @@ async function processAuth(req:Request){
  const consumed=await db().prepare('DELETE FROM challenges WHERE phone_key=? AND nonce=? AND expires>?')
   .bind(key,nonce,Date.now()).run()
  if(!consumed.meta.changes)return invalid()
- let owner
  if(current.purpose==='register'){
-  owner=crypto.randomUUID()
+  const owner=crypto.randomUUID()
   const created=await db().prepare('INSERT OR IGNORE INTO members(phone_key,owner,salt,password_hash) VALUES(?,?,?,?)')
    .bind(key,owner,current.salt,current.proof).run()
   if(!created.meta.changes)return fail('请重新登录',409)
- }else{
-  owner=await db().prepare('SELECT owner FROM members WHERE phone_key=? AND password_hash=?')
-   .bind(key,current.proof).first<string>('owner')
-  if(!owner)return invalid()
- }
- const token=random()
- await db().prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)')
-  .bind(hash(token),owner,Date.now()+age*1000).run()
- return reply({ok:true},200,token)
+ }else if(current.purpose==='reset'){
+  const [updated]=await db().batch([
+   db().prepare('UPDATE members SET salt=?,password_hash=? WHERE phone_key=?').bind(current.salt,current.proof,key),
+   db().prepare('DELETE FROM sessions WHERE owner=(SELECT owner FROM members WHERE phone_key=?)').bind(key)
+  ])
+  if(!updated.meta.changes)return invalid()
+ }else return invalid()
+ return newSession(key,current.proof)
 }
 export async function POST(req:Request){
  try{return await processAuth(req)}

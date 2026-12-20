@@ -51,3 +51,5 @@ body.exploreNear:not(.open){--pin:69px}
 .phoneForm .btn:disabled{background:#607b70;cursor:not-allowed}
 .phoneForm p{margin:14px 0;color:#4c5c51}
 .phoneForm [role=status]:empty{margin:14px 0}
+.authLinks{display:flex;justify-content:space-between}
+.authLinks .switchAuth{margin:14px 0 0;padding:5px 0}
