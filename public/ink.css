@@ -1,0 +1,70 @@
+html{--pin:93px;--ink:#243e33;--teal:#216453}
+#land{background:#f7eac6}
+header,#filters button:not(.chosen),.bubble,.controls>*{background:#fffcf0}
+#map{background-color:#f7edce}
+#areaPicker{position:absolute;left:var(--pad);top:23px;z-index:4;display:flex;gap:8px}
+#areaToggle{color:var(--teal);border:1px solid #c7bea5;gap:7px;padding:0 13px;font-weight:600}
+#areaToggle svg:last-child{width:16px}
+#areaToggle.current{color:#a64029}
+#clearArea{padding:0;width:42px}
+#filters{left:calc(var(--pad) + 151px)}
+.areaActive #filters{left:calc(var(--pad) + 194px)}
+#regionMenu{position:absolute;top:53px;left:0;background:#fffdf3;padding:18px;box-shadow:var(--shadow);border-radius:18px;width:min(355px,100vw - 28px);max-height:calc(100dvh - 180px);overflow:auto}
+#regionMenu .flex{margin-bottom:15px;padding:0 3px}
+#overview,.districtLink{color:var(--teal);text-decoration:underline;text-underline-offset:4px;font-size:.9rem;display:inline}
+.districts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.districts button{background:#f3f2e3;border-radius:9px;padding:11px 3px;gap:5px;font-size:.92rem}
+.districts button small{opacity:.65;font-size:.8rem}
+.districts button:hover,.districts button[aria-pressed=true]{background:var(--teal);color:white}
+.areaActive #daily,.areaActive #sun,body.open #areaPicker,body.open #areaCard{display:none}
+body.open #filters{left:var(--pad)}
+#areaCard{position:absolute;bottom:40px;z-index:3;left:50%;transform:translateX(-50%);height:52px;color:#9a3c26;border:1px solid #d9b9a5;gap:14px}
+#areaCard span{font-size:1.2rem;font-family:SimSun,serif;font-weight:700}
+#areaCard small{font-size:.88rem;color:var(--ink)}
+#areaCard svg{width:18px}
+#pins .pin:not(.dot) .photo,#pins .pin.dot:hover .photo,#pins .pin.dot:focus-visible .photo{background:none;filter:drop-shadow(0 1px 2px #fff9e3) drop-shadow(0 3px 2px #33261324);padding:0;border:0;bottom:0;border-radius:0}
+#pins .pin .photo:after{display:none}
+.pin .photo i{width:100%;height:100%;display:block;background:url(spots.webp) no-repeat;background-size:400% 400%;mask-image:radial-gradient(ellipse at center,black 62%,#000e 69%,transparent 88%);clip-path:inset(1% 1%)}
+.pin strong{font-family:'STSong','Songti SC',SimSun,serif;letter-spacing:.04em;font-size:16px;font-weight:700;color:#202e22;top:-1px;border-radius:8px;white-space:nowrap;text-shadow:-1px -1px 0 #fff7d9,1px -1px 0 #fff7d9,-1px 1px 0 #fff7d9,1px 1px 0 #fff7d9,0 0 5px #ffffdf,0 1px 6px #fff;padding:0 3px}
+.pin.dot .photo{transform:scale(.155);background:#b55437;border:12px solid #fff5d7;bottom:-5px}
+.pin.dot .photo i{display:none}
+.pin.dot:hover .photo i,.pin.dot:focus-visible .photo i{display:block}
+.pin.dot:hover .photo,.pin.dot:focus-visible .photo{transform:scale(.96)}
+.pin:hover strong,.pin.active strong,.pin:focus-visible strong{background:#a04530;color:white;text-shadow:none;padding:2px 8px}
+.pin .photo b{right:0;top:3px}
+#daily{background:#fffbed}
+aside[data-view=detail]{animation:none;right:0;top:0;bottom:0;height:auto;border-radius:20px 0 0 20px}
+aside[data-view=detail] .cover{height:clamp(205px,35dvh,360px)}
+.cover .close{background:#132d27b8}
+@media(max-width:1190px){html{--pin:83px}#filters{gap:6px}#filters button{padding:0 12px;gap:6px}}
+@media(min-width:821px) and (max-width:1010px){#filters,.areaActive #filters{max-width:calc(100vw - 344px);overflow:auto;scrollbar-width:none;padding:7px 0;top:16px}#filters button{font-size:.87rem;padding:0 10px}body.open #filters{max-width:46vw}}
+@media(max-width:820px){
+ html{--pin:71px}
+ #filters,.areaActive #filters{left:0;top:0}
+ #areaPicker{top:62px}
+ #areaToggle{font-size:.88rem;border:0}
+ #areaToggle svg:first-child{height:17px}
+ #clearArea{width:37px}
+ #regionMenu{top:45px;max-height:calc(100dvh - 250px)}
+ #areaCard{height:43px;bottom:27px;gap:9px}
+ .pin strong{font-size:14px}
+ .pin.dot .photo{transform:scale(.2)}
+ aside[data-view=detail]{width:min(395px,92vw);left:auto;top:0;right:0;bottom:0;height:100%;animation:none}
+ aside[data-view=detail] .cover{height:clamp(188px,32dvh,294px)}
+ .details h1{font-size:1.4rem}
+ .details .tag{flex-shrink:0}
+ .details .meta{line-height:1.9}
+ .actions .btn{font-size:.86rem;gap:5px;padding:0 7px}
+}
+@media(max-width:420px){html{--pin:64px}#areaPicker,#list{top:60px}.pin strong{font-size:14px}#areaCard span{font-size:1.02rem}.details .flex{flex-wrap:wrap}}
+@media(max-height:650px){#areaPicker,#list{top:57px}#regionMenu{max-height:calc(100dvh - 232px)}}
+@media(max-height:650px) and (min-width:821px){#areaPicker,#list{top:8px}}
+
+#base13{width:6144px}#base11,#base9{width:4608px}#land img[id^=zone]{width:2304px}
+#pins .photo .extra{background-image:url(more.webp);background-size:300% 300%}
+body.areaActive:not(.open){--pin:72px}
+#pins .pin:not(.dot) .photo{filter:drop-shadow(0 1px 1px #fff9e3) drop-shadow(0 3px 2px #33261320)}
+#pins .pin:not(.dot) strong{font-size:16px;font-weight:700}
+@media(max-width:820px){body.areaActive:not(.open){--pin:52px}#pins .pin:not(.dot) strong{font-size:14px}}
+@media(max-width:490px){body.open #pins{opacity:.45}aside[data-view=detail] .details .meta{margin-top:10px}}
+@media(max-height:520px){#regionMenu{max-height:calc(100dvh - 200px)}aside[data-view=detail] .cover{height:165px}}
