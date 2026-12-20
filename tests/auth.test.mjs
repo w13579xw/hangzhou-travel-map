@@ -1,34 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
-import { randomBytes, randomInt } from 'node:crypto'
-import { Miniflare, Response } from 'miniflare'
+import { randomBytes } from 'node:crypto'
+import { Miniflare } from 'miniflare'
 import { build } from 'esbuild'
 
-test('手机号注册、短信校验、收藏隔离和退出', async t=>{
+test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',async t=>{
  const bundle=await build({entryPoints:['worker.ts'],bundle:true,format:'esm',platform:'node',external:['cloudflare:workers'],write:false})
- const code=String(randomInt(100000,999999)), wrong=code==='111111'?'222222':'111111'
- let sent=0,checked=0
+ let external=0
  const mf=new Miniflare({
   compatibilityDate:'2026-05-01',compatibilityFlags:['nodejs_compat'],modules:true,
   script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['BUCKET'],
-  bindings:{ALIBABA_CLOUD_ACCESS_KEY_ID:'test',ALIBABA_CLOUD_ACCESS_KEY_SECRET:randomBytes(32).toString('hex'),
-   ALIYUN_SMS_SIGN_NAME:'测试',ALIYUN_SMS_TEMPLATE_CODE:'local',AUTH_PHONE_KEY:randomBytes(32).toString('hex')},
-  // All outbound traffic is intercepted. No messages are sent.
-  outboundService:async req=>{
-   assert.equal(req.url,'https://dypnsapi.aliyuncs.com/')
-   assert.equal(req.method,'POST')
-   assert.match(req.headers.get('authorization'),/^ACS3-HMAC-SHA256 /)
-   const params=new URLSearchParams(await req.text())
-   if(req.headers.get('x-acs-action')==='SendSmsVerifyCode'){
-    sent++
-    assert.equal(params.get('ReturnVerifyCode'),'false')
-    return Response.json({Code:'OK',Success:true})
-   }
-   checked++
-   assert.equal(req.headers.get('x-acs-action'),'CheckSmsVerifyCode')
-   return Response.json({Code:'OK',Success:true,Model:{OutId:params.get('OutId'),VerifyResult:params.get('VerifyCode')===code?'PASS':'UNKNOWN'}})
-  }
+  outboundService:async()=>{external++;throw Error('不应调用外部服务')}
  })
  t.after(()=>mf.dispose())
  const db=await mf.getD1Database('DB')
@@ -42,64 +25,60 @@ test('手机号注册、短信校验、收藏隔离和退出', async t=>{
    method:data?'POST':'GET',headers:{'X-Hushan':'map','Content-Type':'application/json','Cookie':cookie,'X-Account':account},
    body:data?JSON.stringify(data):undefined})
   const body=await response.json()
-  return {status:response.status,body,cookie:response.headers.get('set-cookie')||''}
+  const header=response.headers.get('set-cookie')||''
+  return {status:response.status,body,header,cookie:header.split(';')[0]}
  }
- const phone='13900000001', password=randomBytes(18).toString('hex')
- const send={action:'send',phone,password,purpose:'register'}
- assert.equal((await call('cloud')).body.logged,false)
+ const username='湖畔Walker',email='lake@example.com',password=randomBytes(18).toString('hex')
+ const reg={action:'register',username,email,password}
+ const auth=data=>call('auth',data)
+ const current=async cookie=>(await call('cloud',null,cookie)).body
+ assert.deepEqual(await current(''),{logged:false})
  assert.equal((await call('cloud',{nickname:'匿名'})).status,401)
- const first=await call('auth',send)
- assert.equal(first.status,200,first.body.error)
- assert.equal((await call('auth',send)).status,429)
- assert.equal(sent,1)
- const verify={action:'verify',phone,code,ticket:first.body.ticket}
- assert.equal((await call('auth',{...verify,code:wrong})).status,401)
- const registered=await call('auth',verify)
- assert.equal(registered.status,200)
- assert.match(registered.cookie,/HttpOnly; Secure; SameSite=Lax/)
- assert.equal((await call('auth',verify)).status,401)
- assert.equal(checked,2)
- const cookie=registered.cookie.split(';')[0]
- const self=(await call('cloud',null,cookie)).body
+ assert.equal((await auth({...reg,email:'invalid'})).status,400)
+ assert.equal((await auth({...reg,username:'a@b'})).status,400)
+ assert.equal((await auth({...reg,password:'short'})).status,400)
+ const account=await auth(reg)
+ assert.equal(account.status,200,account.body.error)
+ assert.match(account.header,/HttpOnly; Secure; SameSite=Lax/)
+ assert.equal((await auth({...reg,email:email.toUpperCase(),username:'其他用户'})).status,409)
+ assert.equal((await auth({...reg,username:username.toLowerCase(),email:'other@example.org'})).status,409)
+ const {recovery}=account.body
+ assert.match(recovery,/^[a-f0-9]{32}$/)
+ const self=await current(account.cookie)
  assert.equal(self.logged,true)
+ assert.equal(self.username,username)
+ assert(!JSON.stringify(self).includes(email))
+ assert(!JSON.stringify(self).includes(recovery))
  const library={wish:['鼓楼'],visited:[],want:[],trips:[]}
- assert.equal((await call('cloud',{library,revision:0},cookie,self.owner)).status,200)
- assert.equal((await call('cloud',null,cookie)).body.library.wish[0],'鼓楼')
- assert.equal((await call('cloud')).body.library,undefined)
- await call('auth',{action:'logout'},cookie)
- assert.equal((await call('cloud',null,cookie)).body.logged,false)
- const login={action:'login',phone,password}
- assert.equal((await call('auth',{...login,password:'wrong password'})).status,401)
- assert.equal(sent,1)
- const logged=await call('auth',login)
- assert.equal(logged.status,200)
- const beforeReset=logged.cookie.split(';')[0]
- assert.equal((await call('cloud',null,beforeReset)).body.library.wish[0],'鼓楼')
- assert.equal((await call('auth',{...send,purpose:'login'})).status,400)
- assert.equal(sent,1)
- assert.equal(checked,2)
- await db.prepare('DELETE FROM throttle').run()
+ assert.equal((await call('cloud',{library,revision:0},account.cookie,self.owner)).status,200)
+ await call('auth',{action:'logout'},account.cookie)
+ assert.equal((await current(account.cookie)).logged,false)
+ const login={action:'login',identifier:username.toLowerCase(),password}
+ assert.equal((await auth({...login,password:'wrong password'})).status,401)
+ const byName=await auth(login)
+ const byMail=await auth({...login,identifier:email.toUpperCase()})
+ for(const result of [byName,byMail]){
+  assert.equal(result.status,200)
+  assert.equal((await current(result.cookie)).library.wish[0],'鼓楼')
+ }
  const newPassword=randomBytes(18).toString('hex')
- const reset=await call('auth',{...send,purpose:'reset',password:newPassword})
- assert.equal(sent,2)
- assert.equal((await call('auth',{...verify,ticket:reset.body.ticket,code:wrong})).status,401)
- assert.equal((await call('cloud',null,beforeReset)).body.logged,true)
- const changed=await call('auth',{...verify,ticket:reset.body.ticket})
+ const reset={action:'reset',email,recovery,password:newPassword}
+ assert.equal((await auth({...reset,recovery:'wrong'})).status,401)
+ assert.equal((await current(byMail.cookie)).logged,true)
+ const changed=await auth(reset)
  assert.equal(changed.status,200)
- assert.equal((await call('auth',{...verify,ticket:reset.body.ticket})).status,401)
- assert.equal((await call('cloud',null,beforeReset)).body.logged,false)
- assert.equal((await call('auth',login)).status,401)
- const withNewPassword=await call('auth',{...login,password:newPassword})
- assert.equal(withNewPassword.status,200)
- assert.equal((await call('cloud',null,withNewPassword.cookie.split(';')[0])).body.library.wish[0],'鼓楼')
- assert.equal(sent,2)
- assert.equal(checked,4)
- const other='13900000002'
- const third=await call('auth',{...send,phone:other})
- const account=await call('auth',{...verify,phone:other,ticket:third.body.ticket})
- const otherCookie=account.cookie.split(';')[0]
- assert.equal((await call('cloud',null,otherCookie)).body.library.wish,undefined)
- assert.equal((await call('cloud',{library,revision:1},otherCookie,self.owner)).status,409)
- const rows=JSON.stringify((await db.prepare('SELECT * FROM members').all()).results)
- assert(!rows.includes(phone)&&!rows.includes(password)&&!rows.includes(newPassword))
+ assert.notEqual(changed.body.recovery,recovery)
+ assert.equal((await auth(reset)).status,401)
+ assert.equal((await current(byName.cookie)).logged,false)
+ assert.equal((await current(byMail.cookie)).logged,false)
+ assert.equal((await auth(login)).status,401)
+ const updated=await auth({...login,password:newPassword})
+ assert.equal((await current(updated.cookie)).library.wish[0],'鼓楼')
+ const other=await auth({...reg,username:'小舟',email:'boat@example.com'})
+ assert.equal(other.status,200)
+ assert.equal((await current(other.cookie)).library.wish,undefined)
+ assert.equal((await call('cloud',{library,revision:1},other.cookie,self.owner)).status,409)
+ const rows=JSON.stringify((await db.prepare('SELECT * FROM logins').all()).results)
+ assert(!rows.includes(password)&&!rows.includes(newPassword)&&!rows.includes(recovery))
+ assert.equal(external,0)
 })

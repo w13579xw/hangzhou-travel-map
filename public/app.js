@@ -859,7 +859,7 @@ async function syncLibrary(){
 }
 function privateNote(){return user?.logged?'仅自己可见，登录同一账号可同步。':'保存在本机，登录后可合并到账号。'}
 function nicknameBlock(){
- return '<label for="nickname">公开昵称</label><input id="nickname" autocomplete="nickname" maxlength="16" value="'+htmlText(user.nickname||'')+'" placeholder="例如，西湖夜游人" required><p>用于已发布和新发布的所有照片。请勿填写手机号或真实姓名。</p>'
+ return '<label for="nickname">公开昵称</label><input id="nickname" autocomplete="nickname" maxlength="16" value="'+htmlText(user.nickname||'')+'" placeholder="例如，西湖夜游人" required><p>用于已发布和新发布的所有照片。请勿填写邮箱或真实姓名。</p>'
 }
 function openAccount(title,body){
  accountBox.innerHTML='<div class="title"><h2>'+title+'</h2>'+closeButton+'</div><div class="accountContent">'+body+'</div>'
@@ -874,9 +874,9 @@ function accountDialog(d=null){
  openAccount('暂时无法连接','<p>地图和本机收藏仍可使用。</p><button class="btn primary" id="reloadAccount">重新连接</button>')
  $('#reloadAccount').onclick=()=>location.reload();return
  }
- if(!user.logged)return phoneDialog(d)
+ if(!user.logged)return accountForm(d)
  const local=guestData(),total=local.wish.length+local.visited.length+local.want.length+local.trips.length
- openAccount('我的账号','<form>'+nicknameBlock()+'<button class="btn small">保存昵称</button><div role="status"></div></form><div class="accountShelf"><b>我的私人收藏</b><p>'+wish.length+' 个地点 · '+(want.length+visited.length)+' 处足迹 · '+savedTrips.length+' 条路线</p><div id="saveHint"></div>'+(saveError?'<button class="text" id="retrySync">重试同步</button>':'')+(total?'<button class="btn" id="mergeLocal">合并本机记录（'+total+'）</button><p>仅合并本机的地点、足迹和路线收藏，冲突时保留账号记录。本机照片不会自动发布。</p>':'')+'</div><button type="button" class="text signout">退出登录</button>')
+ openAccount('我的账号','<p class="accountName">当前账号　'+htmlText(user.username)+'</p><form>'+nicknameBlock()+'<button class="btn small">保存昵称</button><div role="status"></div></form><div class="accountShelf"><b>我的私人收藏</b><p>'+wish.length+' 个地点 · '+(want.length+visited.length)+' 处足迹 · '+savedTrips.length+' 条路线</p><div id="saveHint"></div>'+(saveError?'<button class="text" id="retrySync">重试同步</button>':'')+(total?'<button class="btn" id="mergeLocal">合并本机记录（'+total+'）</button><p>仅合并本机的地点、足迹和路线收藏，冲突时保留账号记录。本机照片不会自动发布。</p>':'')+'</div><button type="button" class="text signout">退出登录</button>')
  paintAccount()
  accountBox.querySelector('form').onsubmit=async e=>{
  e.preventDefault()

@@ -1,17 +1,9 @@
 import { env } from 'cloudflare:workers'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
-export const settings = env as Cloudflare.Env & Partial<Record<
- 'ALIBABA_CLOUD_ACCESS_KEY_ID'|'ALIBABA_CLOUD_ACCESS_KEY_SECRET'|'ALIYUN_SMS_SIGN_NAME'|
- 'ALIYUN_SMS_TEMPLATE_CODE'|'ALIYUN_SMS_SCHEME'|'AUTH_PHONE_KEY',string>>
 export const db = () => env.DB!
 export const hash = (s:string) => createHash('sha256').update(s).digest('hex')
-export const mac = (key:string,s:string) => createHmac('sha256',key).update(s).digest('hex')
 export const random = () => randomBytes(32).toString('hex')
-export function smsReady(){
- return Boolean(settings.ALIBABA_CLOUD_ACCESS_KEY_ID && settings.ALIBABA_CLOUD_ACCESS_KEY_SECRET &&
-  settings.ALIYUN_SMS_SIGN_NAME && settings.ALIYUN_SMS_TEMPLATE_CODE && (settings.AUTH_PHONE_KEY?.length||0)>=32)
-}
 const cookie='__Host-hushan'
 export const age=7*24*60*60
 export const sessionCookie=(token:string)=>cookie+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(token?age:0)
@@ -23,6 +15,6 @@ export function sessionDigest(req:Request){
 export async function sessionUser(req:Request){
  const key=sessionDigest(req)
  if(!key)return null
- return db().prepare('SELECT owner AS userId FROM sessions WHERE digest=? AND expires>?')
-  .bind(key,Date.now()).first<{userId:string}>()
+ return db().prepare('SELECT s.owner AS userId,l.username FROM sessions s JOIN logins l ON l.owner=s.owner WHERE s.digest=? AND s.expires>?')
+  .bind(key,Date.now()).first<{userId:string,username:string}>()
 }

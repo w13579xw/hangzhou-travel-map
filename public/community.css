@@ -38,18 +38,13 @@ body.exploreNear:not(.open){--pin:69px}
 #accountButton.member{background:#24634f;color:#fffaf0}
 #accountButton.warn{background:#963d26;color:white}
 #accountBox .accountContent .btn.primary{color:white}
-#accountBox:has(.phoneForm){width:min(430px,94vw)}
-.authSteps{display:grid;grid-template-columns:1fr 1fr;text-align:center;gap:6px;font-size:14px;color:#736f60}
-.authSteps span{padding:9px 0;border-bottom:3px solid #e7e4d7}
-.authSteps .current{border-color:#20654e;color:#165d4b;font-weight:bold}
-.phoneForm label{display:block;margin-top:14px;font-size:15px}
-.phoneForm input{font-size:16px;min-width:0}
-.phoneForm .phoneInput{display:flex;align-items:center;margin-top:8px;border:1px solid #c9d9cf;border-radius:12px;background:#fff}
-.phoneForm .phoneInput span{padding:0 12px;border-right:1px solid #c9d9cf;color:#295944}
-.phoneForm .phoneInput input{border:none;margin:0}
-.phoneForm .switchAuth{margin:15px auto 0;display:block;color:#1e614d}
-.phoneForm .btn:disabled{background:#607b70;cursor:not-allowed}
-.phoneForm p{margin:14px 0;color:#4c5c51}
-.phoneForm [role=status]:empty{margin:14px 0}
+#accountBox:has(.authForm){width:min(430px,94vw)}
+.authForm label{display:block;margin-top:14px;font-size:15px}
+.authForm input{font-size:16px;min-width:0}
+.authForm p,.accountName{margin:4px 0 14px;color:#4c5c51}
+.authForm [role=status]:empty{margin:16px 0}
+.authForm .btn:disabled{background:#607b70;cursor:wait}
 .authLinks{display:flex;justify-content:space-between}
-.authLinks .switchAuth{margin:14px 0 0;padding:5px 0}
+.authForm .text{margin:14px 0 0;padding:5px 0;color:#1e614d}
+.authForm .copyCode{margin:9px 15px 18px 0}
+#savedCode{font:clamp(11px,3vw,14px) monospace;padding:12px 6px;text-align:center;background:#f0f3e9}

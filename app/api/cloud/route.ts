@@ -1,5 +1,5 @@
 import {env} from 'cloudflare:workers'
-import {sessionUser,smsReady} from '../identity'
+import {sessionUser} from '../identity'
 import names from './spots.json'
 export const dynamic='force-dynamic'
 const spots=new Set(names)
@@ -27,9 +27,9 @@ export async function GET(req:Request){
   const rows=await db().prepare('SELECT p.id,a.nickname,p.owner=? AS mine FROM photos p JOIN accounts a ON a.owner=p.owner WHERE p.spot=? ORDER BY p.created DESC,p.id DESC LIMIT 120').bind(u?.userId||'',spot).all()
   return json({photos:rows.results})
  }
- if(!u)return json({logged:false,smsReady:smsReady()})
+ if(!u)return json({logged:false})
  const info=await account(u.userId)
- return json({logged:true,owner:u.userId,nickname:info?.nickname||'',library:JSON.parse(info?.library||'{}'),revision:info?.revision||0})
+ return json({logged:true,owner:u.userId,username:u.username,nickname:info?.nickname||'',library:JSON.parse(info?.library||'{}'),revision:info?.revision||0})
 }
 function checkTrip(t:any){
  const p=(v:any)=>v&&typeof v.name==='string'&&v.name.length<=64&&Number.isFinite(v.lon)&&Number.isFinite(v.lat)&&v.lon>=118.1&&v.lon<=120.9&&v.lat>=29&&v.lat<=30.8
