@@ -1,5 +1,5 @@
 import { scryptSync, timingSafeEqual } from 'node:crypto'
-import { db, hash, random, sessionCookie, sessionDigest, age } from '../identity'
+import { db, hash, random, sessionCookie, sessionDigest, age, sessionUser, isAdmin, rescueProof } from '../identity'
 export const dynamic='force-dynamic'
 
 function reply(data:object,status=200,cookie?:string){
@@ -42,6 +42,52 @@ async function issue(owner:string,proof:string,recovery?:string){
  ])
  return issued.meta.changes?reply({ok:true,recovery},200,token):fail('密码已变更，请重新登录',409)
 }
+// Reuse the challenge store, namespaced by owner. A request does not touch
+// the current password, sessions, recovery code or an unexpired grant.
+async function assistance(req:Request,data:any){
+ const ip=hash(req.headers.get('cf-connecting-ip')||'shared')
+ const now=Date.now()
+ if(data.action==='requestHelp'){
+  const email=clean(data.email).toLowerCase()
+  if(!validEmail(email))return fail('请输入有效的注册邮箱')
+  if(!await allow('help-ip:'+ip,15,3600))return frequent()
+  if(await allow('help-id:'+hash(email),4,3600)){
+   await db().prepare(`INSERT INTO challenges(phone_key,nonce,purpose,salt,proof,attempts,expires)
+    SELECT 'help:'||owner,?,'pending',recovery_hash,'',0,? FROM logins WHERE email=?
+    ON CONFLICT(phone_key) DO UPDATE SET nonce=excluded.nonce,purpose='pending',
+    salt=excluded.salt,proof='',attempts=0,expires=excluded.expires
+    WHERE challenges.expires<=? OR challenges.salt<>excluded.salt`)
+    .bind(random(),now+86400000,email,now).run()
+  }
+  return reply({ok:true})
+ }
+ const me=await sessionUser(req)
+ if(!me||!isAdmin(me.userId))return fail('需要管理员权限',403)
+ if(data.action==='helpList'){
+  const list=await db().prepare(`SELECT c.nonce AS id,l.username,c.expires FROM challenges c
+   JOIN logins l ON c.phone_key='help:'||l.owner AND c.salt=l.recovery_hash
+   WHERE c.purpose='pending' AND c.expires>? AND l.owner<>? ORDER BY c.expires LIMIT 100`)
+   .bind(now,me.userId).all()
+  return reply({requests:list.results})
+ }
+ if(!await allow('review:'+me.userId,10,600))return frequent()
+ const admin=await db().prepare('SELECT salt,password_hash FROM logins WHERE owner=?').bind(me.userId).first<Login>()
+ if(!admin||typeof data.password!=='string'||data.password.length>128||
+  !timingSafeEqual(derive(data.password,admin.salt),Buffer.from(admin.password_hash,'hex')))return fail('管理员密码不正确',403)
+ const id=clean(data.id)
+ const target=await db().prepare(`SELECT l.owner,l.email,l.username FROM challenges c JOIN logins l
+  ON c.phone_key='help:'||l.owner AND c.salt=l.recovery_hash
+  WHERE c.nonce=? AND c.purpose='pending' AND c.expires>? AND l.owner<>?`)
+  .bind(id,now,me.userId).first<{owner:string,email:string,username:string}>()
+ if(!target)return fail('申请已处理或已过期',409)
+ const code=random().slice(0,32),approve=data.action==='approveHelp'
+ const result=await db().prepare(`UPDATE challenges SET purpose=?,proof=?,expires=?
+  WHERE phone_key=? AND nonce=? AND purpose='pending' AND expires>?
+  AND EXISTS(SELECT 1 FROM sessions WHERE digest=? AND owner=? AND expires>?)`)
+  .bind(approve?'issued':'denied',approve?hash(code):'',approve?now+900000:now,'help:'+target.owner,id,now,sessionDigest(req),me.userId,now).run()
+ if(!result.meta.changes)return fail('申请已变更，请刷新',409)
+ return reply(approve?{code,email:target.email,username:target.username}:{ok:true})
+}
 async function processAuth(req:Request){
  if(req.headers.get('x-hushan')!=='map'||req.headers.get('sec-fetch-site')==='cross-site'||
    req.headers.get('content-type')?.split(';')[0]!=='application/json')return fail('请从地图页面操作',403)
@@ -63,6 +109,7 @@ async function processAuth(req:Request){
   if(digest)await db().prepare('DELETE FROM sessions WHERE digest=?').bind(digest).run()
   return reply({ok:true},200,'')
  }
+ if(['requestHelp','approveHelp','denyHelp','helpList'].includes(action))return assistance(req,data)
  if(!['login','register','reset'].includes(action))return fail('请刷新页面后再试')
  if(typeof password!=='string'||password.length<10||password.length>128||!password.trim())
   return fail('密码需为 10 至 128 个字符')
@@ -92,16 +139,29 @@ async function processAuth(req:Request){
   return issue(member.owner,member.password_hash)
  }
  const code=clean(data.recovery).replace(/[\s-]/g,'').toLowerCase()
- if(!validEmail(email)||!member||!/^[0-9a-f]{32}$/.test(code)||
-   !timingSafeEqual(Buffer.from(hash(code),'hex'),Buffer.from(member.recovery_hash,'hex')))
-  return fail('邮箱或恢复码不正确',401)
+ const badCode=()=>fail('邮箱或重置凭证不正确，或已过期',401)
+ if(!validEmail(email)||!member||!/^[0-9a-f]{32}$/.test(code))return badCode()
+ const digest=hash(code),keyName='help:'+member.owner
+ const regular=timingSafeEqual(Buffer.from(digest,'hex'),Buffer.from(member.recovery_hash,'hex'))
+ let nonce='',purpose='',storedProof=''
+ if(!regular){
+  const challenge=await db().prepare('SELECT nonce,purpose,proof FROM challenges WHERE phone_key=? AND salt=? AND expires>?')
+   .bind(keyName,member.recovery_hash,Date.now()).first<{nonce:string,purpose:string,proof:string}>()
+  if(!challenge)return badCode()
+  nonce=challenge.nonce;purpose=challenge.purpose;storedProof=challenge.proof
+  const expected=purpose==='issued'?storedProof:purpose==='pending'?rescueProof(member.owner,nonce):''
+  if(!expected||!timingSafeEqual(Buffer.from(digest,'hex'),Buffer.from(expected,'hex')))return badCode()
+ }
  const salt=random(),recovery=random().slice(0,32)
  const proof=derive(password,salt).toString('hex')
  const [changed]=await db().batch([
-  db().prepare('UPDATE logins SET salt=?,password_hash=?,recovery_hash=? WHERE owner=? AND recovery_hash=?')
-    .bind(salt,proof,hash(recovery),member.owner,member.recovery_hash),
+  db().prepare(`UPDATE logins SET salt=?,password_hash=?,recovery_hash=? WHERE owner=? AND recovery_hash=?
+    AND (?=1 OR EXISTS(SELECT 1 FROM challenges WHERE phone_key=? AND nonce=? AND purpose=? AND proof=? AND expires>?))`)
+    .bind(salt,proof,hash(recovery),member.owner,member.recovery_hash,Number(regular),keyName,nonce,purpose,storedProof,Date.now()),
   db().prepare('DELETE FROM sessions WHERE owner=? AND EXISTS (SELECT 1 FROM logins WHERE owner=? AND password_hash=?)')
-    .bind(member.owner,member.owner,proof)
+    .bind(member.owner,member.owner,proof),
+  db().prepare('DELETE FROM challenges WHERE phone_key=? AND salt=? AND EXISTS (SELECT 1 FROM logins WHERE owner=? AND password_hash=?)')
+    .bind(keyName,member.recovery_hash,member.owner,proof)
  ])
  if(!changed.meta.changes)return fail('恢复码已失效',409)
  return issue(member.owner,proof,recovery)

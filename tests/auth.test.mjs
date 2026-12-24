@@ -10,6 +10,7 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  let external=0
  const mf=new Miniflare({
   compatibilityDate:'2026-05-01',compatibilityFlags:['nodejs_compat'],modules:true,
+  bindings:{MAP_ADMINS:'test-admin',MAP_PRIVATE_BASE:JSON.stringify({owner:'test-admin',lon:120.1,lat:30.2})},
   script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['BUCKET'],
   outboundService:async()=>{external++;throw Error('不应调用外部服务')}
  })
@@ -80,5 +81,49 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  assert.equal((await call('cloud',{library,revision:1},other.cookie,self.owner)).status,409)
  const rows=JSON.stringify((await db.prepare('SELECT * FROM logins').all()).results)
  assert(!rows.includes(password)&&!rows.includes(newPassword)&&!rows.includes(recovery))
+ // Admin identity comes from operator configuration, never registration or nickname.
+ const operator=await auth({...reg,username:'云端管理',email:'admin@example.com'})
+ assert.equal(operator.status,200)
+ assert.equal((await current(operator.cookie)).admin,false)
+ await db.prepare("UPDATE logins SET owner='test-admin' WHERE username='云端管理'").run()
+ const admin=await auth({action:'login',identifier:'云端管理',password})
+ const adminInfo=await current(admin.cookie)
+ assert.equal(adminInfo.admin,true)
+ assert.equal(adminInfo.privateBase.name,'私人起点')
+ assert.equal(adminInfo.library.baseKey,'@private')
+ assert.equal((await current(other.cookie)).privateBase,null)
+ const pick={...library,baseKey:'鼓楼',keepPrivate:true}
+ assert.equal((await call('cloud',{library:pick,revision:0},admin.cookie,adminInfo.owner)).status,200)
+ assert.equal((await current(admin.cookie)).library.baseKey,'鼓楼')
+ assert.equal((await call('cloud',{library:{...pick,baseKey:'@private'},revision:1},updated.cookie,self.owner)).status,400)
+ const adminCall=(action,props={})=>call('auth',{action,...props},admin.cookie)
+ const help={action:'requestHelp',email}
+ assert.deepEqual((await auth(help)).body,(await auth({...help,email:'unknown@example.org'})).body)
+ assert.equal((await call('auth',{action:'helpList'},updated.cookie)).status,403)
+ const [pending]=(await adminCall('helpList')).body.requests
+ assert.equal(pending.username,username)
+ const approval={action:'approveHelp',id:pending.id,password}
+ assert.equal((await call('auth',approval,other.cookie)).status,403)
+ assert.equal((await adminCall('approveHelp',{...approval,password:'wrong password'})).status,403)
+ const grant=await adminCall('approveHelp',approval)
+ assert.equal(grant.status,200,grant.body.error)
+ assert.equal(grant.body.email,email)
+ assert.equal((await current(updated.cookie)).logged,true)
+ assert.equal((await adminCall('approveHelp',approval)).status,409)
+ await auth(help)
+ assert.equal((await adminCall('helpList')).body.requests.length,0)
+ const assisted={...reset,recovery:grant.body.code}
+ assert.equal((await auth({...assisted,email:'boat@example.com'})).status,401)
+ assert.equal((await auth(assisted)).status,200)
+ assert.equal((await current(updated.cookie)).logged,false)
+ assert.equal((await auth(assisted)).status,401)
+ assert.equal((await auth({...reset,recovery:changed.body.recovery})).status,401)
+ assert.equal((await current((await auth({...login,password:newPassword})).cookie)).library.wish[0],'鼓楼')
+ await auth(help)
+ const next=(await adminCall('helpList')).body.requests[0]
+ const second=await adminCall('approveHelp',{id:next.id,password})
+ assert.equal(second.status,200)
+ await db.prepare("UPDATE challenges SET expires=0 WHERE purpose='issued'").run()
+ assert.equal((await auth({...reset,recovery:second.body.code})).status,401)
  assert.equal(external,0)
 })

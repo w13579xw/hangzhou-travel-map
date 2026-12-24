@@ -16,32 +16,66 @@ function point(p){
  if(!name||!coord(lon,lat))throw Error('请使用带杭州周边经纬度的路线链接')
  return {name,lon,lat,xy:world(...gcoord.transform([lon,lat],gcoord.GCJ02,gcoord.WGS84)),custom:true}
 }
-const defaultOrigin=point({name:'杭州站',lon:120.18281,lat:30.24229})
-let start=defaultOrigin,custom=[],foot=['visited','wish'].includes(localStorageSafe())?localStorageSafe():'want',rideIndex=0,foodArea='',foodKind=0
-try{custom=stored('custom',[]).map(point);start=point(stored('origin',defaultOrigin))}catch{}
+let privateBase=null,baseKey=stored('hushan.base',''),start=null,custom=[],foot=['visited','wish'].includes(localStorageSafe())?localStorageSafe():'want',rideIndex=0,foodArea='',foodKind=0
+try{custom=stored('custom',[]).map(point);if(stored('hushan.origin',null))start=point(stored('hushan.origin'))}catch{}
 const place=n=>places.find(p=>p.name===n)||custom.find(p=>p.name===n)
 const read=k=>{try{return stored(k,[]).filter(n=>place(n))}catch{return []}}
 const wish=read('wish'),plan=read('plan'),visited=read('visited'),want=read('want')
+const basePoint=()=>baseKey==='@private'?privateBase:wish.includes(baseKey)?place(baseKey):null
+const startChoices=()=>[...(privateBase?[{key:'@private',p:privateBase}]:[]),...wish.map(key=>({key,p:place(key)}))]
+if(!start)start=basePoint()
+function baseControl(){
+ const options=startChoices()
+ return '<label class="basePicker">'+icon('flag')+'默认起点<select id="baseSelect" aria-label="从收藏中选择默认起点"><option value="">不设起点</option>'+options.map(({key,p})=>'<option value="'+htmlText(key)+'" '+(key===baseKey?'selected':'')+'>'+htmlText(p.name)+'</option>').join('')+'</select></label>'+(options.length?'':'<p class="note">收藏景点或美食后，即可在这里设为默认起点。</p>')
+}
+function chooseBase(key){
+ if(!ready)return toast('账号正在连接，请稍候')
+ baseKey=key
+ start=basePoint()
+ save()
+ panel(view)
+ toast(start?'已设为默认起点':'已取消默认起点')
+}
+function selectStart(next){
+ const options=startChoices()
+ openAccount('选择出发地','<div class="authForm"><p>可从收藏中选取默认起点，也可以搜索地点作为本次出发地。</p><input type="search" placeholder="搜索景点或美食" aria-label="搜索出发地"><div class="originList"></div></div>')
+ const field=accountBox.querySelector('input'),list=accountBox.querySelector('.originList')
+ function render(){
+  const q=field.value.trim()
+  const choices=q?places.filter(p=>p.name.includes(q)).slice(0,20).map(p=>({p})):options
+  list.innerHTML=choices.map(({key,p},i)=>'<button type="button" class="btn" data-base="'+i+'">'+htmlText(p.name)+'<small>'+(key?'设为默认':'仅本次')+'</small></button>').join('')||'<p>'+(q?'未找到地点':'暂无收藏，请搜索出发地。')+'</p>'
+  list.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+   const {key,p}=choices[b.dataset.base]
+   if(key)baseKey=key
+   start=p;save();accountBox.close()
+   if(view==='plan')panel('plan')
+   next()
+  })
+ }
+ field.oninput=render;render()
+}
 const shelves={want,visited,wish},shelfNames={want:'待去',visited:'已去过',wish:'收藏'}
 const foodKinds=['所有口味','江浙风味','面点小吃','地方风味']
 const restaurants=places.filter(p=>p.cat===5)
 restaurants.forEach((p,i)=>p.kind=p.flavor||[1,2,2,1,2,2,2,1,3,2,3,3,3,3,1,1][i])
 const nearby=(p,origin)=>Math.hypot((p.lon-origin.lon)*96,(p.lat-origin.lat)*111)
-function foodList(){return restaurants.filter(p=>(!foodArea||p.area===foodArea)&&(!foodKind||p.kind===foodKind)).sort((a,b)=>nearby(a,start)-nearby(b,start))}
+function foodList(){return restaurants.filter(p=>(!foodArea||p.area===foodArea)&&(!foodKind||p.kind===foodKind)).sort((a,b)=>start?nearby(a,start)-nearby(b,start):0)}
 const attractions=places.filter(p=>p.cat!==5)
-const itinerary=()=>[start,...plan.map(place)]
-const ridePoints=()=>[defaultOrigin,...rides[rideIndex].stops.map(point)]
+const itinerary=()=>[start,...plan.map(place)].filter(Boolean)
+function ridePoints(){
+ const stops=rides[rideIndex].stops.map(point),base=basePoint()
+ return base&&!matchesStop(base,stops[0])?[base,...stops]:stops
+}
 const daicun=rides.find(r=>r.slug==='daicun')
 const daicunLines=daicun.trace.map(line=>line.map(ll=>world(...gcoord.transform(ll,gcoord.GCJ02,gcoord.WGS84))))
 const matchesStop=(p,s)=>!!p&&p.lon===s.lon&&p.lat===s.lat
-const fullCircuit=pts=>pts.length===7&&daicun.stops.every((s,i)=>matchesStop(pts[i+1],s))
+const fullCircuit=pts=>[6,7].includes(pts.length)&&daicun.stops.every((s,i)=>matchesStop(pts.at(i-6),s))
 function circuitLeg(a,b){
  const i=daicun.stops.findIndex(s=>matchesStop(a,s))
  return i>=0&&i<daicun.legs.length&&matchesStop(b,daicun.stops[i+1])?i:-1
 }
-const onFoot=(a,b)=>daicun.legs[circuitLeg(a,b)]?.walk===true
 function legLabel(l){
- return (l.walk?'步行 ':'')+(l.meters<1000?l.meters+' 米':l.meters/1000+' 公里')+(l.minutes?' · '+l.minutes+' 分钟':'')
+ return l.meters?l.meters/1000+' 公里 · 参考 '+l.minutes+' 分钟':'摩托里程待确认'
 }
 const routeView=()=>view==='rides'?ridePoints():itinerary()
 const newMode=stored('travel','car')
@@ -51,7 +85,7 @@ const thumb=d=>path(d)+'.webp'
 let cleared=false, filter=0,selected=null,view='',mode=Object.hasOwn(modes,newMode)?newMode:'car',idx=0, timer,historyMap,tabBefore=''
 const aside=$('aside'),viewer=$('#viewer'),search=$('input'),results=$('.results')
 function toast(msg){clearTimeout(timer);$('#toast').textContent=msg;timer=setTimeout(()=>$('#toast').textContent='',2600)}
-function save(){try{if(user?.logged)syncLibrary();else for(let [key,v] of Object.entries({wish,visited,want,plan,origin:start,custom,travel:mode}))localStorage.setItem(key,JSON.stringify(v))}catch{toast('此浏览器无法保存，刷新后将重置')}sync()}
+function save(){try{if(user?.logged)syncLibrary();else for(let [key,v] of Object.entries({wish,visited,want,plan,'hushan.origin':start&&slimPoint(start),'hushan.base':baseKey,custom,travel:mode}))localStorage.setItem(key,JSON.stringify(v))}catch{toast('此浏览器无法保存，刷新后将重置')}sync()}
 function sync(){
  $('#count').textContent=plan.length||''
  $$('nav button').forEach(b=>b.classList.toggle('current',b.dataset.tab===(['wish','plan','food','rides'].includes(view)?view:view==='detail'&&tabBefore&&tabBefore!=='list'?tabBefore:'home')))
@@ -342,7 +376,7 @@ function focus(d,instant=false){
 function fit(set,instant=false){
  if(!set.length)return
  const focusCircuit=view==='rides'&&fullCircuit(set)
- if(focusCircuit)set=set.slice(1)
+ if(focusCircuit)set=set.slice(-6)
  let xs=set.map(p=>p.xy[0]),ys=set.map(p=>p.xy[1]),l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys)
  let width=W-(view&&!mobile()?aside.offsetWidth+32:0),height=H-(view&&mobile()?aside.offsetHeight:0)
  let z=Math.min(focusCircuit?2.6:cityScale*1.25,Math.max(width-(mobile()?134:220),80)/(r-l||1),Math.max(height-(view?115:215),50)/(b-t||1))
@@ -415,7 +449,7 @@ $('#sun').onclick=()=>{if(innerHeight<=650)return detail(featured);cleared=false
 function row(d,display){
  if(typeof display!=='string')display=d.name
  let food=d.cat===5,mark=visited.includes(d.name)?'已去过':want.includes(d.name)?'待去':''
- return '<button class="row" data-id="'+d.id+'"><img alt="" src="'+thumb(d)+'" loading="lazy"><span><b>'+display+'</b><small>'+d.area+' · '+(food?d.dish:cats[d.cat])+'</small>'+(food&&view==='food'?'<small>约 '+nearby(d,start).toFixed(1)+' 公里</small>':'')+'</span>'+(mark&&view!=='plan'?'<small class="mark">'+mark+'</small>':'')+'</button>'
+ return '<button class="row" data-id="'+d.id+'"><img alt="" src="'+thumb(d)+'" loading="lazy"><span><b>'+display+'</b><small>'+d.area+' · '+(food?d.dish:cats[d.cat])+'</small>'+(food&&start&&view==='food'?'<small>约 '+nearby(d,start).toFixed(1)+' 公里</small>':'')+'</span>'+(mark&&view!=='plan'?'<small class="mark">'+mark+'</small>':'')+'</button>'
 }
 function endSearch(){search.value='';results.hidden=true;search.blur();$('#clear').hidden=true;$('kbd').hidden=false}
 function searchNow(){
@@ -446,6 +480,7 @@ function back(){if(tabBefore){let t=tabBefore;tabBefore='';panel(t)}else closePa
 function toggle(arr,d){
  let i=arr.indexOf(d.name)
  if(i<0)arr.push(d.name);else arr.splice(i,1)
+ if(arr===wish&&i>=0&&baseKey===d.name){baseKey='';if(start?.name===d.name)start=null}
  save();return i<0
 }
 
@@ -461,22 +496,13 @@ function amap(ds,travel){
 }
 function routeDialog(ds,travel=mode){
  let leg=0
- const mixed=ds.some((p,i)=>i>0&&onFoot(ds[i-1],p))
+ if(!ds[0])return selectStart(()=>routeDialog([start,...ds.slice(1)],travel))
  function render(){
- let legs=travel==='car'&&!mixed&&ds.length<=12?[ds]:ds.slice(1).map((d,i)=>[ds[i],d])
+ let legs=travel==='car'&&ds.length<=12?[ds]:ds.slice(1).map((d,i)=>[ds[i],d])
  let seg=legs[leg]
- const walking=mixed&&onFoot(seg[0],seg[1])
  router.innerHTML='<div class="title"><h2>高德路线</h2>'+closeButton+'</div>'+modeButtons(travel)+(legs.length>1?'<select aria-label="选择路段">'+legs.map((l,i)=>'<option value="'+i+'" '+(i===leg?'selected':'')+'>第 '+(i+1)+' 段　'+l[0].name+' → '+l.at(-1).name+'</option>').join('')+'</select>':'<div class="routeLabel">'+ds.map(p=>p.name).join(' → ')+'</div>')+'<iframe title="高德地图路线规划" referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="routeNote">'+(travel==='motor'?motorNote:'路线由高德在线规划。')+'<button class="retry">重新加载</button></div>'
  router.querySelector('.close').onclick=()=>router.close()
- if(mixed){
-  const picker=router.querySelector('select')
-  if(picker)legs.forEach(([a,b],i)=>{if(onFoot(a,b))picker.options[i].textContent+='（步行 903 米）'})
-  if(walking){
-   router.querySelector('.modes').innerHTML='<strong>步行 · 903 米</strong>'
-   router.querySelector('.routeNote').firstChild.textContent='原行程为步行段，高德按步行规划。'
-  }
- }
- const reload=()=>router.querySelector('iframe').src=amap(seg,walking?'walk':travel)
+ const reload=()=>router.querySelector('iframe').src=amap(seg,travel)
  router.querySelector('.retry').onclick=reload
  router.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{travel=b.dataset.mode;leg=0;render()})
  if(legs.length>1)router.querySelector('select').onchange=e=>{leg=Number(e.target.value);render()}
@@ -497,7 +523,7 @@ function persistTrip(t){
  return {title,origin:slimPoint(origin),stops:stops.map(slimPoint),travel}
 }
 function sameTrip(a,b){
- const key=t=>[t.travel,...[t.origin,...t.stops].map(p=>Number(p.lon).toFixed(6)+','+Number(p.lat).toFixed(6))].join('|')
+ const key=t=>[t.travel,...[t.origin,...t.stops].filter(Boolean).map(p=>Number(p.lon).toFixed(6)+','+Number(p.lat).toFixed(6))].join('|')
  return key(a)===key(b)
 }
 function currentTrip(){return {origin:start,stops:plan.map(place),travel:mode}}
@@ -569,7 +595,8 @@ function parseTrip(text){
  }
  const a=field('from','s'),b=field('to','d')
  if(!b)throw Error('没有找到终点坐标，请复制含经纬度的高德导航或嵌入路线链接。')
- let origin=a&&!/^,,/.test(a)?from(a,'出发点'):defaultOrigin
+ let origin=a&&!/^,,/.test(a)?from(a,'出发点'):basePoint()
+ if(!origin)throw Error('此链接未包含出发地，请先在收藏中设置默认起点。')
  let stops=q.getAll('via').flatMap(v=>v.split(';')).filter(Boolean).map((s,i)=>from(s,'途经点'+(i+1)))
  stops.push(from(b,'目的地'))
  if(stops.length>100)throw Error('一次最多导入 100 站')
@@ -622,18 +649,17 @@ function renderRoutes(pts,occupied){
  const circuit=fullCircuit(pts)
  for(let j=1;j<pts.length;j++){
   const a=pts[j-1],b=pts[j],k=circuitLeg(a,b)
-  if(circuit&&view==='rides'&&j===1)continue
-  const walk=daicun.legs[k]?.walk
+  if(circuit&&pts.length===7&&view==='rides'&&j===1)continue
   ctx.beginPath()
   for(const xy of daicunLines[k]||[a.xy,b.xy])ctx.lineTo(...pos(xy))
   if(k>=0){ctx.lineWidth=8;ctx.strokeStyle='#fffdf2';ctx.stroke()}
-  ctx.lineWidth=k>=0?4.5:3;ctx.strokeStyle=walk?'#b34c1d':'#167462'
-  ctx.setLineDash(walk?[2,5]:k<0?[7,6]:[]);ctx.stroke();ctx.setLineDash([])
+  ctx.lineWidth=k>=0?4.5:3;ctx.strokeStyle='#167462'
+  ctx.setLineDash(k<0?[7,6]:[]);ctx.stroke();ctx.setLineDash([])
  }
  pts.forEach((d,i)=>{
- if(circuit&&view==='rides'&&!i)return
+ if(circuit&&pts.length===7&&view==='rides'&&!i)return
  let [x,y]=pos(d.xy)
- let label=(i?i+' ':'起 · ')+(d.name.length>13?d.name.slice(0,12)+'…':d.name)
+ let label=(circuit&&pts.length===6?(i+1)+' ':i?i+' ':'起 · ')+(d.name.length>13?d.name.slice(0,12)+'…':d.name)
  ctx.font='bold 13px "Microsoft YaHei",sans-serif'
  let edge=circuit&&!mobile()?W-aside.offsetWidth-32:W
  let w=ctx.measureText(label).width+18,xx=lim(x,w/2+5,edge-w/2-5),top=y-24
@@ -647,7 +673,7 @@ function renderRoutes(pts,occupied){
  }
  if(possible.length)top=possible[0]
  ctx.strokeStyle='#805635';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,top);ctx.stroke()
- ctx.fillStyle=circuit?(i===4?'#a44921':'#185e4f'):i?'#87482f':'#185e4f'
+ ctx.fillStyle=circuit?'#185e4f':i?'#87482f':'#185e4f'
  ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fill();ctx.beginPath();ctx.roundRect(xx-w/2,top-13,w,26,9);ctx.fill()
  ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,xx,top)
  occupied.push([xx,top,w,30])
@@ -696,25 +722,9 @@ $('#rankOpen').onclick=()=>openBoard(activeArea?.name||boardArea,'spot')
 function rideGuide(r){
  const steps=r.stops.map((s,i)=>{
   const leg=r.legs[i]
-  return '<li><b>'+(i+1)+'</b><div>'+s.name+(leg?'<small class="'+(leg.walk?'walking':'')+'">'+icon(leg.walk?'footprints':'car')+legLabel(leg)+'</small>':'')+'</div></li>'
+  return '<li><b>'+(i+1)+'</b><div>'+s.name+(leg?'<small>'+icon('motorbike')+legLabel(leg)+'</small>':'')+'</div></li>'
  }).join('')
- return '<section class="dayRide"><h3>'+r.name+'<span>一日游 · 6 站</span></h3>'+
-  '<button type="button" id="showSheet" aria-label="查看完整路线原图"><img src="'+r.routeImage+'" alt="萧山天路六站路线图"><span>'+icon('expand')+'查看路线原图</span></button>'+
-  '<p>原图约 24.4 公里，含步行 903 米</p><div class="approach">'+icon('motorbike')+'杭州站出发 · 接驳里程另计</div>'+
-  '<ol>'+steps+'</ol></section>'
-}
-const sheet=$('#rideSheet')
-function showItinerary(){
- sheet.innerHTML='<div class="title"><h2>萧山天路 · 行程原图</h2><button class="text" id="sheetZoom">放大</button>'+closeButton+'</div><div class="sheetScroll"><img alt="ez 的萧山天路一日游完整行程" src="'+daicun.routeImage+'"></div>'
- sheet.querySelector('.close').onclick=()=>sheet.close()
- const pane=sheet.querySelector('.sheetScroll')
- $('#sheetZoom').onclick=()=>{
-  const offset=pane.scrollTop/pane.scrollHeight,large=pane.classList.toggle('enlarged')
-  $('#sheetZoom').textContent=large?'还原':'放大'
-  pane.scrollTop=offset*pane.scrollHeight
-  pane.scrollLeft=(pane.scrollWidth-pane.clientWidth)/2
- }
- sheet.showModal()
+ return '<section class="dayRide"><h3>'+r.name+'<span>摩托驾驶 · 6 站</span></h3><div class="approach">'+icon('motorbike')+(basePoint()?'从默认起点前往青山村':'从青山村出发')+' · 一日游</div><ol>'+steps+'</ol></section>'
 }
 function rideAlbum(r){
  const a=r.album
@@ -737,37 +747,41 @@ function panel(t){
  remember();selected=null;view=t;tabBefore='';sync()
  let arr=t==='plan'?plan.map(place):t==='wish'?shelves[foot].map(place):t==='food'?foodList():t==='rides'?rides:attractions.filter(p=>(!filter||p.cat===filter)&&(!activeArea||p.area===activeArea.name))
  let title=({plan:'我的路线',wish:'我的足迹',rides:'周末摩旅',food:'寻味杭州'})[t]||((activeArea?.name||'')+cats[filter])
- let html='<div class="title"><h2>'+title+' <span class="tag">'+arr.length+({rides:' 条',food:' 家'}[t]||' 处')+'</span></h2>'+closeButton+'</div><div class="scroll rows">'
+ let html='<div class="title"><h2>'+title+' <span class="tag">'+(arr.length+Number(t==='wish'&&foot==='wish'&&!!privateBase))+({rides:' 条',food:' 家'}[t]||' 处')+'</span></h2>'+closeButton+'</div><div class="scroll rows">'
  let actions=''
  if(t==='list'||t==='food')html+='<button class="goBoard" id="fromList">'+icon('trophy')+'高德分区榜 · '+(t==='food'?'美食':'景点')+icon('chevron-right')+'</button>'
  if(t==='rides'){
  let r=rides[rideIndex]
  html+='<div class="rideChoices">'+rides.map((r,i)=>'<button data-tour="'+i+'" aria-pressed="'+(i===rideIndex)+'">'+(r.short||r.name.split(' · ')[0])+'</button>').join('')+'</div>'
- html+=r.routeImage?rideGuide(r):'<div class="rideIntro"><small>'+icon('motorbike')+r.area+'</small><h3>'+r.name+'</h3>'+r.description+'</div>'
+ html+=baseControl()
+ html+=r.trace?rideGuide(r):'<div class="rideIntro"><small>'+icon('motorbike')+'摩托驾驶 · '+r.area+'</small><h3>'+r.name+'</h3>'+r.description+'</div>'
  if(r.alert)html+='<p class="alert">'+r.alert+'</p>'
- if(!r.routeImage)html+='<div class="stops">'+ridePoints().map((p,i)=>'<div><em>'+(i||'起')+'</em>'+p.name+(place(p.name.replace('景区',''))?.photos?'<button class="text" data-id="'+place(p.name.replace('景区','')).id+'">看景点</button>':'')+'</div>').join('')+'</div>'
+ if(!r.trace)html+='<div class="stops">'+ridePoints().map((p,i)=>'<div><em>'+(i||'起')+'</em>'+p.name+(place(p.name.replace('景区',''))?.photos?'<button class="text" data-id="'+place(p.name.replace('景区','')).id+'">看景点</button>':'')+'</div>').join('')+'</div>'
  html+='<div class="tip">'+r.tip+'</div>'
  if(r.album)html+=rideAlbum(r)
- html+='<p class="note">'+(r.routeImage?'地图按原图示意，高德将重新规划。':'地图虚线仅表示顺序。')+motorNote+'</p><a class="sourceLink" target="_blank" rel="noopener noreferrer" href="https://zfgb.hangzhou.gov.cn/10/105220253/t121220253054/519491.shtml">查看杭州市政府通行管理通告</a><a class="redLink" target="_blank" rel="noopener noreferrer" href="https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent('杭州摩旅 '+r.name.replace(' · ',' '))+'">'+icon('search')+'去小红书查近期路况</a>'
+ html+='<p class="note">'+(r.trace?'地图为手绘示意，高德将重新规划。':'地图虚线仅表示顺序。')+motorNote+'</p><a class="sourceLink" target="_blank" rel="noopener noreferrer" href="https://zfgb.hangzhou.gov.cn/10/105220253/t121220253054/519491.shtml">查看杭州市政府通行管理通告</a><a class="redLink" target="_blank" rel="noopener noreferrer" href="https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent('杭州摩旅 '+r.name.replace(' · ',' '))+'">'+icon('search')+'去小红书查近期路况</a>'
  if(r.sources.length)html+='<p class="note">资料来源</p>'+r.sources.map(s=>'<a class="sourceLink" target="_blank" rel="noopener noreferrer" href="'+s.url+'">'+s.title+'</a>').join('')
  if(!r.alert)actions='<button class="btn" id="useRide">设为我的路线</button><button class="btn primary" id="routeNow">'+icon('motorbike')+'站内看路线</button>'
  }else if(t==='plan'){
- html+='<div class="origin">'+icon('flag')+'<span>出发地<b>'+start.name+'</b></span><button id="importTrip" class="text">'+icon('link')+'导入高德路线</button></div>'
+ html+='<div class="origin">'+icon('flag')+'<span>出发地<b>'+htmlText(start?.name||'未选择')+'</b></span><button class="text" id="changeOrigin">更换</button><button id="importTrip" class="text">'+icon('link')+'导入高德路线</button></div>'
  html+='<div class="bookButtons shelfBar"><button class="btn small" id="openFolder">'+icon('bookmark')+'路线收藏 · '+savedTrips.length+'</button>'+(arr.length?'<button class="btn small" id="saveCurrent">'+icon('heart')+(savedTrips.some(t=>sameTrip(t,currentTrip()))?'已收藏':'收藏当前路线')+'</button>':'')+'</div>'
- if(start.name!==defaultOrigin.name||nearby(start,defaultOrigin)>.01)html+='<button id="restoreStart" class="text">恢复杭州站出发</button>'
+ html+=baseControl()
  if(arr.length){
- if(fullCircuit(itinerary()))html+='<p class="tip">狮山观景平台至云石度假山庄为步行段，约 903 米。</p>'
  html+=modeButtons(mode)
  html+=arr.map((p,i)=>'<div class="planrow"><em>'+(i+1)+'</em>'+(p.custom?'<div class="row"><b>'+p.name+'</b></div>':row(p))+'<button aria-label="上移'+p.name+'" data-move="-1" '+(!i?'disabled':'')+'>'+icon('chevron-up')+'</button><button aria-label="下移'+p.name+'" data-move="1" '+(i===arr.length-1?'disabled':'')+'>'+icon('chevron-down')+'</button><button aria-label="移除'+p.name+'" data-move="0">'+icon('trash-2')+'</button></div>').join('')
  html+='<p class="note">虚线只表示站点顺序。'+(mode==='motor'?motorNote:'点击「站内看路线」查看高德实时规划。')+'</p>'
  actions='<button class="btn browse">'+icon('plus')+'添加地点</button><button id="routeNow" class="btn primary">'+icon('navigation')+'站内看路线</button>'
  }
  }else if(t==='wish'){
- html+='<div class="modes shelves">'+Object.entries(shelves).map(([k,a])=>'<button class="'+(foot===k?'chosen':'')+'" data-foot="'+k+'">'+shelfNames[k]+' '+a.length+'</button>').join('')+'</div><p class="note">'+privateNote()+'</p>'
- }else if(t==='food'){
- html+='<div class="modes foodKinds">'+foodKinds.map((n,i)=>'<button class="'+(foodKind===i?'chosen':'')+'" data-kind="'+i+'">'+n+'</button>').join('')+'</div><div class="flex foodSelector"><select aria-label="美食区域"><option value="">全杭州</option>'+Array.from(new Set(restaurants.map(p=>p.area))).map(n=>'<option '+(foodArea===n?'selected':'')+'>'+n+'</option>').join('')+'</select><small>按距'+start.name+'的直线距离排序</small></div>'
+ html+='<div class="modes shelves">'+Object.entries(shelves).map(([k,a])=>'<button class="'+(foot===k?'chosen':'')+'" data-foot="'+k+'">'+shelfNames[k]+' '+(a.length+Number(k==='wish'&&!!privateBase))+'</button>').join('')+'</div><p class="note">'+privateNote()+'</p>'
+ if(foot==='wish'){
+  html+=baseControl()
+  if(privateBase)html+='<div class="privateBase">'+icon('flag')+'私人起点<small>仅自己可见</small><button class="text" id="removeBase">移除</button></div>'
  }
- if(!arr.length)html+='<div class="empty">'+icon(t==='plan'?'route':t==='food'?'utensils':'bookmark')+'<p>'+({plan:'添加景点、美食或导入高德路线，<br>开始规划你的杭州之行。',wish:foot==='wish'?'点照片上的爱心即可收藏。':'在地点详情里标记「'+shelfNames[foot]+'」，就能在这里看到。',food:'当前筛选下暂无店铺。'}[t]||'本区暂无此类景点。')+'</p><button class="btn browse">'+(t==='food'?'查看全部美食':'浏览景点')+'</button></div>'
+ }else if(t==='food'){
+ html+='<div class="modes foodKinds">'+foodKinds.map((n,i)=>'<button class="'+(foodKind===i?'chosen':'')+'" data-kind="'+i+'">'+n+'</button>').join('')+'</div><div class="flex foodSelector"><select aria-label="美食区域"><option value="">全杭州</option>'+Array.from(new Set(restaurants.map(p=>p.area))).map(n=>'<option '+(foodArea===n?'selected':'')+'>'+n+'</option>').join('')+'</select><small>'+(start?'按距出发地的直线距离排序':'可在收藏中设置起点')+'</small></div>'
+ }
+ if(!arr.length&&!(t==='wish'&&foot==='wish'&&privateBase))html+='<div class="empty">'+icon(t==='plan'?'route':t==='food'?'utensils':'bookmark')+'<p>'+({plan:'添加景点、美食或导入高德路线，<br>开始规划你的杭州之行。',wish:foot==='wish'?'点照片上的爱心即可收藏。':'在地点详情里标记「'+shelfNames[foot]+'」，就能在这里看到。',food:'当前筛选下暂无店铺。'}[t]||'本区暂无此类景点。')+'</p><button class="btn browse">'+(t==='food'?'查看全部美食':'浏览景点')+'</button></div>'
  else if(!['plan','rides'].includes(t))html+=arr.map(row).join('')
  aside.innerHTML=html+'</div>'+(actions?'<div class="actions">'+actions+'</div>':'')
  if($('.browse'))$('.browse').onclick=()=>{if(t==='food'){foodKind=0;foodArea='';return panel('food')}category(0);panel('list')}
@@ -776,17 +790,25 @@ function panel(t){
  $$('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;save();panel('plan')})
  $$('[data-kind]').forEach(b=>b.onclick=()=>{foodKind=+b.dataset.kind;panel('food')})
  if($('.foodSelector select'))$('.foodSelector select').onchange=e=>{foodArea=e.target.value;panel('food')}
- if($('#restoreStart'))$('#restoreStart').onclick=()=>{start=defaultOrigin;save();panel('plan')}
+ if($('#baseSelect'))$('#baseSelect').onchange=e=>chooseBase(e.target.value)
+ if($('#changeOrigin'))$('#changeOrigin').onclick=()=>selectStart(()=>{})
+ if($('#removeBase'))$('#removeBase').onclick=()=>{
+  if(!confirm('从私人收藏中移除常用地点？'))return
+  if(start&&matchesStop(start,privateBase))start=null
+  privateBase=null
+  if(baseKey==='@private')baseKey=''
+  save();panel('wish')
+ }
  if($('#importTrip'))$('#importTrip').onclick=importDialog
- if($('#saveCurrent'))$('#saveCurrent').onclick=()=>editSaved(currentTrip())
+ if($('#saveCurrent'))$('#saveCurrent').onclick=()=>start?editSaved(currentTrip()):selectStart(()=>editSaved(currentTrip()))
  if($('#openFolder'))$('#openFolder').onclick=routeFolder
  if($('#fromList'))$('#fromList').onclick=()=>openBoard((t==='food'?foodArea:activeArea?.name)||boardArea,t==='food'?'food':'spot')
- if($('#showSheet'))$('#showSheet').onclick=showItinerary
  $$('[data-ride-photo]').forEach(b=>b.onclick=()=>openRidePhoto(+b.dataset.ridePhoto))
- if($('#routeNow'))$('#routeNow').onclick=()=>routeDialog(routeView(),t==='rides'?'motor':mode)
+ if($('#routeNow'))$('#routeNow').onclick=()=>!ready?toast('正在读取起点，请稍候'):t==='rides'?routeDialog(ridePoints(),'motor'):routeDialog([start,...plan.map(place)],mode)
  if($('#useRide'))$('#useRide').onclick=()=>{
+ if(!ready)return toast('正在读取起点，请稍候')
  if(plan.length&&!confirm('用这条摩旅路线替换现有行程？'))return
- loadPlan({origin:defaultOrigin,stops:ridePoints().slice(1),travel:'motor'})
+ const [origin,...stops]=ridePoints();loadPlan({origin,stops,travel:'motor'})
  }
  $$('.planrow').forEach((item,i)=>item.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{
  let scroll=$('.rows').scrollTop,off=+b.dataset.move
@@ -889,10 +911,11 @@ function transact(method,value){
 const accountButton=$('#accountButton'),accountBox=$('#accountBox'),cloudAPI='/api/cloud'
 let lastSynced='',user=null,ready=false,sending=false,dirty=false,saveError='',previewUrls=[]
 const guestData=()=>({wish:read('wish'),visited:read('visited'),want:read('want'),trips:stored('hushan.saved.routes',[])})
-function library(){return {wish:[...wish],visited:[...visited],want:[...want],trips:savedTrips.map(persistTrip)}}
+function library(){return {wish:[...wish],visited:[...visited],want:[...want],baseKey,keepPrivate:!!privateBase,trips:savedTrips.map(persistTrip)}}
 function applyLibrary(data,merge=false){
- if(!merge){wish.length=want.length=visited.length=0;savedTrips=[]}
+ if(!merge){wish.length=want.length=visited.length=0;savedTrips=[];privateBase=user.privateBase?point(user.privateBase):null;baseKey=data.baseKey||''}
  for(let name of data.wish||[])if(place(name)&&!wish.includes(name))wish.push(name)
+ if(!merge)start=basePoint()
  for(let k of ['visited','want'])for(let name of data[k]||[])if(place(name)&&!visited.includes(name)&&!want.includes(name))shelves[k].push(name)
  for(let s of data.trips||[])try{
  let t=cleanTrip(s)
@@ -947,7 +970,10 @@ function openAccount(title,body){
  if(!accountBox.open)accountBox.showModal()
 }
 function releasePreviews(){previewUrls.forEach(url=>URL.revokeObjectURL(url));previewUrls=[]}
-accountBox.addEventListener('close',releasePreviews)
+accountBox.addEventListener('close',()=>{
+ releasePreviews()
+ accountBox.querySelectorAll('input[type=password],#tempCode,#recovery').forEach(el=>el.value='')
+})
 function accountDialog(d=null){
  if(!ready)return toast('正在连接账号，请稍候')
  if(!user){
@@ -956,7 +982,7 @@ function accountDialog(d=null){
  }
  if(!user.logged)return accountForm(d)
  const local=guestData(),total=local.wish.length+local.visited.length+local.want.length+local.trips.length
- openAccount('我的账号','<p class="accountName">当前账号　'+htmlText(user.username)+'</p><form>'+nicknameBlock()+'<button class="btn small">保存昵称</button><div role="status"></div></form><div class="accountShelf"><b>我的私人收藏</b><p>'+wish.length+' 个地点 · '+(want.length+visited.length)+' 处足迹 · '+savedTrips.length+' 条路线</p><div id="saveHint"></div>'+(saveError?'<button class="text" id="retrySync">重试同步</button>':'')+(total?'<button class="btn" id="mergeLocal">合并本机记录（'+total+'）</button><p>仅合并本机的地点、足迹和路线收藏，冲突时保留账号记录。本机照片不会自动发布。</p>':'')+'</div><button type="button" class="text signout">退出登录</button>')
+ openAccount('我的账号','<p class="accountName">当前账号　'+htmlText(user.username)+'</p><form>'+nicknameBlock()+'<button class="btn small">保存昵称</button><div role="status"></div></form><div class="accountShelf"><b>我的私人收藏</b><p>'+(wish.length+Number(!!privateBase))+' 个地点 · '+(want.length+visited.length)+' 处足迹 · '+savedTrips.length+' 条路线</p><div id="saveHint"></div>'+(saveError?'<button class="text" id="retrySync">重试同步</button>':'')+(total?'<button class="btn" id="mergeLocal">合并本机记录（'+total+'）</button><p>仅合并本机的地点、足迹和路线收藏，冲突时保留账号记录。本机照片不会自动发布。</p>':'')+'</div>'+(user.admin?'<button type="button" class="btn" id="helpDesk">管理密码重置申请</button>':'')+'<button type="button" class="text signout">退出登录</button>')
  paintAccount()
  accountBox.querySelector('form').onsubmit=async e=>{
  e.preventDefault()
@@ -966,6 +992,7 @@ function accountDialog(d=null){
  status.textContent='昵称已保存';paintAccount();if(selected)extras(selected)
  }catch(e){status.textContent=e.message}
  }
+ if($('#helpDesk'))$('#helpDesk').onclick=helpDesk
  if($('#retrySync'))$('#retrySync').onclick=()=>syncLibrary()
  if($('#mergeLocal'))$('#mergeLocal').onclick=async()=>{
  if(!confirm('确认这些本机记录属于你，并将其复制到当前账号？'))return
@@ -975,7 +1002,7 @@ function accountDialog(d=null){
 }
 accountButton.onclick=()=>accountDialog()
 function refreshLibrary(){
- if(['wish','plan'].includes(view))panel(view)
+ if(['wish','plan','rides','food'].includes(view))panel(view)
  else{sync();if(selected)updateDetail()}
 }
 async function connect(){
@@ -1063,7 +1090,7 @@ async function extras(d,latest=false){
 $('#info').onclick=()=>$('#credits').showModal()
 document.addEventListener('keydown',e=>{
  if(viewer.open){if(e.key==='ArrowLeft'||e.key==='ArrowRight')shiftPhoto(e.key==='ArrowLeft'?-1:1);return}
- if($('#credits').open||router.open||accountBox.open||sheet.open)return
+ if($('#credits').open||router.open||accountBox.open)return
  if(e.key==='Escape'){if(!results.hidden)endSearch();else if(view)back()}
  if(e.key==='/'&&document.activeElement!==search){e.preventDefault();search.focus()}
 })

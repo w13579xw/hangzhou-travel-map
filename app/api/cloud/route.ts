@@ -1,5 +1,5 @@
 import {env} from 'cloudflare:workers'
-import {sessionUser} from '../identity'
+import {sessionUser,isAdmin,privateBase} from '../identity'
 import names from './spots.json'
 export const dynamic='force-dynamic'
 const spots=new Set(names)
@@ -29,7 +29,10 @@ export async function GET(req:Request){
  }
  if(!u)return json({logged:false})
  const info=await account(u.userId)
- return json({logged:true,owner:u.userId,username:u.username,nickname:info?.nickname||'',library:JSON.parse(info?.library||'{}'),revision:info?.revision||0})
+ const library=JSON.parse(info?.library||'{}')
+ const base=library.keepPrivate===false?null:privateBase(u.userId)
+ if(base&&library.baseKey===undefined)library.baseKey='@private'
+ return json({logged:true,admin:isAdmin(u.userId),privateBase:base,owner:u.userId,username:u.username,nickname:info?.nickname||'',library,revision:info?.revision||0})
 }
 function checkTrip(t:any){
  const p=(v:any)=>v&&typeof v.name==='string'&&v.name.length<=64&&Number.isFinite(v.lon)&&Number.isFinite(v.lat)&&v.lon>=118.1&&v.lon<=120.9&&v.lat>=29&&v.lat<=30.8
@@ -114,7 +117,11 @@ async function change(req:Request){
  }
  const a=data?.library,v=data?.revision
  if(!Number.isSafeInteger(v)||v<0||!a||!['wish','visited','want'].every(k=>Array.isArray(a[k])&&a[k].length<=spots.size&&a[k].every((n:string)=>spots.has(n)))||!Array.isArray(a.trips)||a.trips.length>500||!a.trips.every(checkTrip))return fail('收藏数据格式或数量有误')
- const payload=JSON.stringify({wish:a.wish,visited:a.visited,want:a.want,trips:a.trips})
+ const old=JSON.parse((await account(owner))?.library||'{}')
+ const keepPrivate=(a.keepPrivate??old.keepPrivate)!==false&&!!privateBase(owner)
+ const baseKey=a.baseKey??old.baseKey??(keepPrivate?'@private':'')
+ if(typeof baseKey!=='string'||(baseKey&&!a.wish.includes(baseKey)&&!(baseKey==='@private'&&keepPrivate)))return fail('请从收藏中选择起点')
+ const payload=JSON.stringify({wish:a.wish,visited:a.visited,want:a.want,trips:a.trips,baseKey,keepPrivate})
  if(v===0)await db().prepare('INSERT OR IGNORE INTO accounts(owner) VALUES(?)').bind(owner).run()
  const result=await db().prepare('UPDATE accounts SET library=?, revision=revision+1 WHERE owner=? AND revision=?').bind(payload,owner,v).run()
  if(!result.meta.changes)return fail('收藏已在其他窗口更改，请刷新后重试',409)
