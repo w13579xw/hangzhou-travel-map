@@ -39,6 +39,8 @@ npm run check
 
 ## 数据与素材
 
+- 萧山天路的[戴村冬日骑行](https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/?ride=daicun)相册收录了 [ez 的小红书笔记](https://www.xiaohongshu.com/explore/6b2bed8e000000001203d97f)中的 14 张照片，摄影作品权利归原作者所有。路线根据照片地标和[戴村线路报道](https://ori.hangzhou.com.cn/ornews/content/2026-03/29/content_9198615.htm)整理，站点及顺序供参考，原帖未附 GPS 轨迹。
+
 - 地图基于 [OpenFreeMap](https://openfreemap.org/)、[OpenMapTiles](https://openmaptiles.org/) 和 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，地形来自 [Mapzen](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)，区县轮廓来自阿里云 DataV。
 - 照片来源、作者和许可信息见 [景点数据](public/data.js) 和相册署名。部分图片经过缩放和格式转换。各项素材依原作者许可使用，转载时请保留相应署名与许可。
 - [字体许可](public/font-license.txt) · [图标许可](public/icons-license.txt)。高德榜单为收录时的快照，地图路线仅供游览参考。

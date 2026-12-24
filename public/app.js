@@ -410,7 +410,7 @@ function searchNow(){
  let arr=places.filter(d=>norm(d.name+(d.rankings||[]).map(a=>a.name).join('')+d.area+d.addr+(d.fromRank?'':d.desc)+(d.dish||'')+(cats[d.cat]||'美食')+(d.name==='杭州奥体中心'?'大莲花':'' )).includes(q))
  if(q)arr.sort((a,b)=>Number(norm(b.name)===q)-Number(norm(a.name)===q)||Number(norm(b.name).includes(q))-Number(norm(a.name).includes(q)))
  let districtsFound=q?regions.filter(r=>r.name.includes(q)).map(r=>'<button class="row" data-area="'+regions.indexOf(r)+'">'+icon('map')+'<b>'+r.name+'</b><small>查看区域轮廓</small></button>').join(''):''
- let tours=q?rides.map((r,i)=>('摩旅'+r.name+r.stops.map(p=>p.name).join('')).includes(q)?'<button class="row" data-tour="'+i+'">'+icon('motorbike')+'<b>'+r.name+'</b><small>摩旅</small></button>':'').join(''):''
+ let tours=q?rides.map((r,i)=>('摩旅'+r.name+(r.album?.title||'')+r.stops.map(p=>p.name).join('')).includes(q)?'<button class="row" data-tour="'+i+'">'+icon('motorbike')+'<b>'+r.name+'</b><small>摩旅</small></button>':'').join(''):''
  results.innerHTML=arr.length||districtsFound||tours?districtsFound+(arr.some(d=>norm(d.name)===q)?arr.map(row).join('')+tours:tours+arr.map(row).join('')):'<div class="empty">未找到景点，试试「西湖」或「千岛湖」</div>'
  results.hidden=false;$('#clear').hidden=false;$('kbd').hidden=true;results.scrollTop=0
 }
@@ -658,6 +658,19 @@ function boardPanel(){
 }
 $('#rankOpen').onclick=()=>openBoard(activeArea?.name||boardArea,'spot')
 
+function rideAlbum(r){
+ const a=r.album
+ const button=i=>'<button type="button" data-ride-photo="'+i+'" aria-label="查看第'+(i+1)+'张，'+a.captions[i]+'"><img src="'+rideImage(r,i)+'" alt="'+a.captions[i]+'" '+(i?'loading="lazy"':'')+'>'+(i?'':'<span>'+icon('expand')+'共 '+a.captions.length+' 张</span>')+'</button>'
+ return '<section class="rideAlbum" aria-label="骑行相册">'+button(0)+'<div class="rideRail">'+a.captions.map((_,i)=>i?button(i):'').join('')+'</div><div class="rideCredit"><b>冬日骑行</b><a target="_blank" rel="noopener noreferrer" href="'+a.url+'">摄影 · '+a.author+'　小红书原帖 ↗</a></div></section>'
+}
+const rideImage=(r,i)=>'photo/'+r.slug+'/'+String(i+1).padStart(2,'0')+'.webp'
+function openRidePhoto(i){
+ const r=rides[rideIndex],a=r.album
+ photos=a.captions.map((caption,n)=>({img:rideImage(r,n),caption,author:a.author,url:a.url,ride:r.name}))
+ idx=i
+ viewer.showModal()
+ gallery()
+}
 function panel(t){
  if(t==='board')return boardPanel()
  if(t==='home')return home()
@@ -671,8 +684,9 @@ function panel(t){
  if(t==='list'||t==='food')html+='<button class="goBoard" id="fromList">'+icon('trophy')+'高德分区榜 · '+(t==='food'?'美食':'景点')+icon('chevron-right')+'</button>'
  if(t==='rides'){
  let r=rides[rideIndex]
- html+='<div class="rideChoices">'+rides.map((r,i)=>'<button data-tour="'+i+'" aria-pressed="'+(i===rideIndex)+'">'+r.name.split(' · ')[0]+'</button>').join('')+'</div>'
+ html+='<div class="rideChoices">'+rides.map((r,i)=>'<button data-tour="'+i+'" aria-pressed="'+(i===rideIndex)+'">'+(r.short||r.name.split(' · ')[0])+'</button>').join('')+'</div>'
  html+='<div class="rideIntro"><small>'+icon('motorbike')+r.area+'</small><h3>'+r.name+'</h3>'+r.description+'</div>'
+ if(r.album)html+=rideAlbum(r)
  if(r.alert)html+='<p class="alert">'+r.alert+'</p>'
  html+='<div class="stops">'+ridePoints().map((p,i)=>'<div><em>'+(i||'起')+'</em>'+p.name+(place(p.name.replace('景区',''))?.photos?'<button class="text" data-id="'+place(p.name.replace('景区','')).id+'">看景点</button>':'')+'</div>').join('')+'</div><div class="tip">'+r.tip+'</div><p class="note">地图虚线仅表示顺序。'+motorNote+'</p><a class="sourceLink" target="_blank" rel="noopener noreferrer" href="https://zfgb.hangzhou.gov.cn/10/105220253/t121220253054/519491.shtml">查看杭州市政府通行管理通告</a><a class="redLink" target="_blank" rel="noopener noreferrer" href="https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent('杭州摩旅 '+r.name.replace(' · ',' '))+'">'+icon('search')+'去小红书查近期路况</a><p class="note">资料来源</p>'+r.sources.map(s=>'<a class="sourceLink" target="_blank" rel="noopener noreferrer" href="'+s.url+'">'+s.title+'</a>').join('')
  if(!r.alert)actions='<button class="btn" id="useRide">设为我的路线</button><button class="btn primary" id="routeNow">'+icon('motorbike')+'站内看路线</button>'
@@ -705,6 +719,7 @@ function panel(t){
  if($('#saveCurrent'))$('#saveCurrent').onclick=()=>editSaved(currentTrip())
  if($('#openFolder'))$('#openFolder').onclick=routeFolder
  if($('#fromList'))$('#fromList').onclick=()=>openBoard((t==='food'?foodArea:activeArea?.name)||boardArea,t==='food'?'food':'spot')
+ $$('[data-ride-photo]').forEach(b=>b.onclick=()=>openRidePhoto(+b.dataset.ridePhoto))
  if($('#routeNow'))$('#routeNow').onclick=()=>routeDialog(routeView(),t==='rides'?'motor':mode)
  if($('#useRide'))$('#useRide').onclick=()=>{
  if(plan.length&&!confirm('用这条摩旅路线替换现有行程？'))return
@@ -767,7 +782,8 @@ function swipe(el){
 }
 function gallery(){
  let p=photos[idx],d=selected
- if(!p||!d)return
+ if(!p||(!p.ride&&!d))return
+ if(!p.ride){
  $('.cover').innerHTML='<button class="zoom" aria-label="放大照片"><img src="'+p.img+'" alt="'+(p.caption||d.name)+'"></button>'+closeDark+'<button class="darkround heart" aria-label="收藏景点">'+icon('heart')+'</button><button class="pager">'+icon('expand')+(idx+1)+' / '+photos.length+'</button>'+(photos.length>1?arrows:'')
  if(p.caption)$('.cover').insertAdjacentHTML('beforeend','<span class="caption">'+p.caption+'</span>')
  $('.cover .close').onclick=back
@@ -775,8 +791,9 @@ function gallery(){
  $('.zoom').onclick=$('.pager').onclick=()=>{viewer.showModal();gallery()}
  $('.strip').innerHTML=photos.map((a,i)=>'<button class="'+(i===idx?'active':'')+'" aria-label="第'+(i+1)+'张照片"><img src="'+a.img+'" alt="">'+(a.cloud?'<span>'+a.author+'</span>':a.key?'<span>本机</span>':'')+'</button>').join('')
  $$('.strip button').forEach((b,i)=>b.onclick=()=>{idx=i;viewer.showModal();gallery()})
+ }
  if(viewer.open){
- viewer.innerHTML='<img alt="'+(p.caption||d.name)+'" src="'+p.img+'">'+closeDark+(photos.length>1?arrows:'')+'<footer>'+d.name+'　'+(idx+1)+' / '+photos.length+'<br>'+(p.caption?p.caption+'<br>':'')+(p.cloud?(p.mine?'<button id="removeShared">'+icon('trash-2')+'删除照片</button>':'公开相册'):p.illustrated?'手绘插画':p.key?'我的上传 <button id="remove">'+icon('trash-2')+'删除照片</button>':'<a href="'+p.url+'" target="_blank" rel="noopener">'+p.author+'</a> · <a href="'+p.licenseUrl+'" target="_blank" rel="noopener">'+p.license+'</a><br>图片经缩放或裁切，沿用原许可')+'</footer>'
+ viewer.innerHTML='<img alt="'+(p.caption||d.name)+'" src="'+p.img+'">'+closeDark+(photos.length>1?arrows:'')+'<footer>'+(p.ride||d.name)+'　'+(idx+1)+' / '+photos.length+'<br>'+(p.caption?p.caption+'<br>':'')+(p.ride?'<a href="'+p.url+'" target="_blank" rel="noopener noreferrer">摄影 · '+p.author+'　查看小红书原帖 ↗</a>':p.cloud?(p.mine?'<button id="removeShared">'+icon('trash-2')+'删除照片</button>':'公开相册'):p.illustrated?'手绘插画':p.key?'我的上传 <button id="remove">'+icon('trash-2')+'删除照片</button>':'<a href="'+p.url+'" target="_blank" rel="noopener">'+p.author+'</a> · <a href="'+p.licenseUrl+'" target="_blank" rel="noopener">'+p.license+'</a><br>图片经缩放或裁切，沿用原许可')+'</footer>'
  viewer.insertAdjacentHTML('beforeend','<button class="darkround magnify" aria-label="放大或还原">'+icon('zoom-in')+'</button>')
  const photo=$('#viewer img'),box=document.createElement('div');box.className='photoBox';photo.before(box);box.append(photo)
  $('.magnify').onclick=photo.ondblclick=()=>{let big=box.classList.toggle('large');$('.magnify').innerHTML=icon(big?'zoom-out':'zoom-in');box.scrollTo((box.scrollWidth-box.clientWidth)/2,(box.scrollHeight-box.clientHeight)/2)}
@@ -790,7 +807,7 @@ function gallery(){
  swipe(viewer)
  }
  $$('.prev').forEach(b=>b.onclick=()=>shiftPhoto(-1));$$('.next').forEach(b=>b.onclick=()=>shiftPhoto(1))
- swipe($('.cover'));updateDetail()
+ if(!p.ride){swipe($('.cover'));updateDetail()}
 }
 function shiftPhoto(i){idx=(idx+i+photos.length)%photos.length;gallery()}
 function transact(method,value){
@@ -987,6 +1004,11 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(!results.hidden)endSearch();else if(view)back()}
  if(e.key==='/'&&document.activeElement!==search){e.preventDefault();search.focus()}
 })
-viewer.onclose=()=>viewer.replaceChildren()
+viewer.onclose=()=>{viewer.replaceChildren();if(photos[idx]?.ride){photos=[];idx=0}}
 sizeMap();window.addEventListener('resize',sizeMap)
 category(0);showFeature();sync();connect()
+const rideLink=new URLSearchParams(location.search).get('ride')
+if(rideLink&&rides.some(r=>r.slug===rideLink)){
+ rideIndex=rides.findIndex(r=>r.slug===rideLink)
+ panel('rides')
+}
