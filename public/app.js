@@ -31,6 +31,18 @@ function foodList(){return restaurants.filter(p=>(!foodArea||p.area===foodArea)&
 const attractions=places.filter(p=>p.cat!==5)
 const itinerary=()=>[start,...plan.map(place)]
 const ridePoints=()=>[defaultOrigin,...rides[rideIndex].stops.map(point)]
+const daicun=rides.find(r=>r.slug==='daicun')
+const daicunLines=daicun.trace.map(line=>line.map(ll=>world(...gcoord.transform(ll,gcoord.GCJ02,gcoord.WGS84))))
+const matchesStop=(p,s)=>!!p&&p.lon===s.lon&&p.lat===s.lat
+const fullCircuit=pts=>pts.length===7&&daicun.stops.every((s,i)=>matchesStop(pts[i+1],s))
+function circuitLeg(a,b){
+ const i=daicun.stops.findIndex(s=>matchesStop(a,s))
+ return i>=0&&i<daicun.legs.length&&matchesStop(b,daicun.stops[i+1])?i:-1
+}
+const onFoot=(a,b)=>daicun.legs[circuitLeg(a,b)]?.walk===true
+function legLabel(l){
+ return (l.walk?'步行 ':'')+(l.meters<1000?l.meters+' 米':l.meters/1000+' 公里')+(l.minutes?' · '+l.minutes+' 分钟':'')
+}
 const routeView=()=>view==='rides'?ridePoints():itinerary()
 const newMode=stored('travel','car')
 
@@ -329,9 +341,11 @@ function focus(d,instant=false){
 }
 function fit(set,instant=false){
  if(!set.length)return
+ const focusCircuit=view==='rides'&&fullCircuit(set)
+ if(focusCircuit)set=set.slice(1)
  let xs=set.map(p=>p.xy[0]),ys=set.map(p=>p.xy[1]),l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys)
  let width=W-(view&&!mobile()?aside.offsetWidth+32:0),height=H-(view&&mobile()?aside.offsetHeight:0)
- let z=Math.min(cityScale*1.25,Math.max(width-(mobile()?134:220),80)/(r-l||1),Math.max(height-(view?115:215),50)/(b-t||1))
+ let z=Math.min(focusCircuit?2.6:cityScale*1.25,Math.max(width-(mobile()?134:220),80)/(r-l||1),Math.max(height-(view?115:215),50)/(b-t||1))
  fly((r+l)/2+(W-width)/2/z,(t+b)/2+((H-height)/2-(view?23:44))/z,z,instant)
 }
 function sizeMap(){
@@ -447,12 +461,22 @@ function amap(ds,travel){
 }
 function routeDialog(ds,travel=mode){
  let leg=0
+ const mixed=ds.some((p,i)=>i>0&&onFoot(ds[i-1],p))
  function render(){
- let legs=travel==='car'&&ds.length<=12?[ds]:ds.slice(1).map((d,i)=>[ds[i],d])
+ let legs=travel==='car'&&!mixed&&ds.length<=12?[ds]:ds.slice(1).map((d,i)=>[ds[i],d])
  let seg=legs[leg]
+ const walking=mixed&&onFoot(seg[0],seg[1])
  router.innerHTML='<div class="title"><h2>高德路线</h2>'+closeButton+'</div>'+modeButtons(travel)+(legs.length>1?'<select aria-label="选择路段">'+legs.map((l,i)=>'<option value="'+i+'" '+(i===leg?'selected':'')+'>第 '+(i+1)+' 段　'+l[0].name+' → '+l.at(-1).name+'</option>').join('')+'</select>':'<div class="routeLabel">'+ds.map(p=>p.name).join(' → ')+'</div>')+'<iframe title="高德地图路线规划" referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="routeNote">'+(travel==='motor'?motorNote:'路线由高德在线规划。')+'<button class="retry">重新加载</button></div>'
  router.querySelector('.close').onclick=()=>router.close()
- const reload=()=>router.querySelector('iframe').src=amap(seg,travel)
+ if(mixed){
+  const picker=router.querySelector('select')
+  if(picker)legs.forEach(([a,b],i)=>{if(onFoot(a,b))picker.options[i].textContent+='（步行 903 米）'})
+  if(walking){
+   router.querySelector('.modes').innerHTML='<strong>步行 · 903 米</strong>'
+   router.querySelector('.routeNote').firstChild.textContent='原行程为步行段，高德按步行规划。'
+  }
+ }
+ const reload=()=>router.querySelector('iframe').src=amap(seg,walking?'walk':travel)
  router.querySelector('.retry').onclick=reload
  router.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{travel=b.dataset.mode;leg=0;render()})
  if(legs.length>1)router.querySelector('select').onchange=e=>{leg=Number(e.target.value);render()}
@@ -594,14 +618,25 @@ function importDialog(){
  router.showModal()
 }
 function renderRoutes(pts,occupied){
- ctx.save();ctx.beginPath()
- for(let d of pts)ctx.lineTo(...pos(d.xy))
- ctx.lineWidth=3;ctx.strokeStyle='#167462';ctx.setLineDash([7,6]);ctx.stroke();ctx.setLineDash([])
+ ctx.save();ctx.lineCap='round';ctx.lineJoin='round'
+ const circuit=fullCircuit(pts)
+ for(let j=1;j<pts.length;j++){
+  const a=pts[j-1],b=pts[j],k=circuitLeg(a,b)
+  if(circuit&&view==='rides'&&j===1)continue
+  const walk=daicun.legs[k]?.walk
+  ctx.beginPath()
+  for(const xy of daicunLines[k]||[a.xy,b.xy])ctx.lineTo(...pos(xy))
+  if(k>=0){ctx.lineWidth=8;ctx.strokeStyle='#fffdf2';ctx.stroke()}
+  ctx.lineWidth=k>=0?4.5:3;ctx.strokeStyle=walk?'#b34c1d':'#167462'
+  ctx.setLineDash(walk?[2,5]:k<0?[7,6]:[]);ctx.stroke();ctx.setLineDash([])
+ }
  pts.forEach((d,i)=>{
+ if(circuit&&view==='rides'&&!i)return
  let [x,y]=pos(d.xy)
  let label=(i?i+' ':'起 · ')+(d.name.length>13?d.name.slice(0,12)+'…':d.name)
  ctx.font='bold 13px "Microsoft YaHei",sans-serif'
- let w=ctx.measureText(label).width+18,xx=lim(x,w/2+5,W-w/2-5),top=y-24
+ let edge=circuit&&!mobile()?W-aside.offsetWidth-32:W
+ let w=ctx.measureText(label).width+18,xx=lim(x,w/2+5,edge-w/2-5),top=y-24
  if(x<0||x>W||y<0||y>H)return
  let avail=H-(mobile()?aside.offsetHeight:0)
  top=lim(top,17,avail-17)
@@ -612,7 +647,7 @@ function renderRoutes(pts,occupied){
  }
  if(possible.length)top=possible[0]
  ctx.strokeStyle='#805635';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,top);ctx.stroke()
- ctx.fillStyle=i?'#87482f':'#185e4f'
+ ctx.fillStyle=circuit?(i===4?'#a44921':'#185e4f'):i?'#87482f':'#185e4f'
  ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fill();ctx.beginPath();ctx.roundRect(xx-w/2,top-13,w,26,9);ctx.fill()
  ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,xx,top)
  occupied.push([xx,top,w,30])
@@ -658,6 +693,29 @@ function boardPanel(){
 }
 $('#rankOpen').onclick=()=>openBoard(activeArea?.name||boardArea,'spot')
 
+function rideGuide(r){
+ const steps=r.stops.map((s,i)=>{
+  const leg=r.legs[i]
+  return '<li><b>'+(i+1)+'</b><div>'+s.name+(leg?'<small class="'+(leg.walk?'walking':'')+'">'+icon(leg.walk?'footprints':'car')+legLabel(leg)+'</small>':'')+'</div></li>'
+ }).join('')
+ return '<section class="dayRide"><h3>'+r.name+'<span>一日游 · 6 站</span></h3>'+
+  '<button type="button" id="showSheet" aria-label="查看完整路线原图"><img src="'+r.routeImage+'" alt="萧山天路六站路线图"><span>'+icon('expand')+'查看路线原图</span></button>'+
+  '<p>原图约 24.4 公里，含步行 903 米</p><div class="approach">'+icon('motorbike')+'杭州站出发 · 接驳里程另计</div>'+
+  '<ol>'+steps+'</ol></section>'
+}
+const sheet=$('#rideSheet')
+function showItinerary(){
+ sheet.innerHTML='<div class="title"><h2>萧山天路 · 行程原图</h2><button class="text" id="sheetZoom">放大</button>'+closeButton+'</div><div class="sheetScroll"><img alt="ez 的萧山天路一日游完整行程" src="'+daicun.routeImage+'"></div>'
+ sheet.querySelector('.close').onclick=()=>sheet.close()
+ const pane=sheet.querySelector('.sheetScroll')
+ $('#sheetZoom').onclick=()=>{
+  const offset=pane.scrollTop/pane.scrollHeight,large=pane.classList.toggle('enlarged')
+  $('#sheetZoom').textContent=large?'还原':'放大'
+  pane.scrollTop=offset*pane.scrollHeight
+  pane.scrollLeft=(pane.scrollWidth-pane.clientWidth)/2
+ }
+ sheet.showModal()
+}
 function rideAlbum(r){
  const a=r.album
  const button=i=>'<button type="button" data-ride-photo="'+i+'" aria-label="查看第'+(i+1)+'张，'+a.captions[i]+'"><img src="'+rideImage(r,i)+'" alt="'+a.captions[i]+'" '+(i?'loading="lazy"':'')+'>'+(i?'':'<span>'+icon('expand')+'共 '+a.captions.length+' 张</span>')+'</button>'
@@ -685,16 +743,20 @@ function panel(t){
  if(t==='rides'){
  let r=rides[rideIndex]
  html+='<div class="rideChoices">'+rides.map((r,i)=>'<button data-tour="'+i+'" aria-pressed="'+(i===rideIndex)+'">'+(r.short||r.name.split(' · ')[0])+'</button>').join('')+'</div>'
- html+='<div class="rideIntro"><small>'+icon('motorbike')+r.area+'</small><h3>'+r.name+'</h3>'+r.description+'</div>'
- if(r.album)html+=rideAlbum(r)
+ html+=r.routeImage?rideGuide(r):'<div class="rideIntro"><small>'+icon('motorbike')+r.area+'</small><h3>'+r.name+'</h3>'+r.description+'</div>'
  if(r.alert)html+='<p class="alert">'+r.alert+'</p>'
- html+='<div class="stops">'+ridePoints().map((p,i)=>'<div><em>'+(i||'起')+'</em>'+p.name+(place(p.name.replace('景区',''))?.photos?'<button class="text" data-id="'+place(p.name.replace('景区','')).id+'">看景点</button>':'')+'</div>').join('')+'</div><div class="tip">'+r.tip+'</div><p class="note">地图虚线仅表示顺序。'+motorNote+'</p><a class="sourceLink" target="_blank" rel="noopener noreferrer" href="https://zfgb.hangzhou.gov.cn/10/105220253/t121220253054/519491.shtml">查看杭州市政府通行管理通告</a><a class="redLink" target="_blank" rel="noopener noreferrer" href="https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent('杭州摩旅 '+r.name.replace(' · ',' '))+'">'+icon('search')+'去小红书查近期路况</a><p class="note">资料来源</p>'+r.sources.map(s=>'<a class="sourceLink" target="_blank" rel="noopener noreferrer" href="'+s.url+'">'+s.title+'</a>').join('')
+ if(!r.routeImage)html+='<div class="stops">'+ridePoints().map((p,i)=>'<div><em>'+(i||'起')+'</em>'+p.name+(place(p.name.replace('景区',''))?.photos?'<button class="text" data-id="'+place(p.name.replace('景区','')).id+'">看景点</button>':'')+'</div>').join('')+'</div>'
+ html+='<div class="tip">'+r.tip+'</div>'
+ if(r.album)html+=rideAlbum(r)
+ html+='<p class="note">'+(r.routeImage?'地图按原图示意，高德将重新规划。':'地图虚线仅表示顺序。')+motorNote+'</p><a class="sourceLink" target="_blank" rel="noopener noreferrer" href="https://zfgb.hangzhou.gov.cn/10/105220253/t121220253054/519491.shtml">查看杭州市政府通行管理通告</a><a class="redLink" target="_blank" rel="noopener noreferrer" href="https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent('杭州摩旅 '+r.name.replace(' · ',' '))+'">'+icon('search')+'去小红书查近期路况</a>'
+ if(r.sources.length)html+='<p class="note">资料来源</p>'+r.sources.map(s=>'<a class="sourceLink" target="_blank" rel="noopener noreferrer" href="'+s.url+'">'+s.title+'</a>').join('')
  if(!r.alert)actions='<button class="btn" id="useRide">设为我的路线</button><button class="btn primary" id="routeNow">'+icon('motorbike')+'站内看路线</button>'
  }else if(t==='plan'){
  html+='<div class="origin">'+icon('flag')+'<span>出发地<b>'+start.name+'</b></span><button id="importTrip" class="text">'+icon('link')+'导入高德路线</button></div>'
  html+='<div class="bookButtons shelfBar"><button class="btn small" id="openFolder">'+icon('bookmark')+'路线收藏 · '+savedTrips.length+'</button>'+(arr.length?'<button class="btn small" id="saveCurrent">'+icon('heart')+(savedTrips.some(t=>sameTrip(t,currentTrip()))?'已收藏':'收藏当前路线')+'</button>':'')+'</div>'
  if(start.name!==defaultOrigin.name||nearby(start,defaultOrigin)>.01)html+='<button id="restoreStart" class="text">恢复杭州站出发</button>'
  if(arr.length){
+ if(fullCircuit(itinerary()))html+='<p class="tip">狮山观景平台至云石度假山庄为步行段，约 903 米。</p>'
  html+=modeButtons(mode)
  html+=arr.map((p,i)=>'<div class="planrow"><em>'+(i+1)+'</em>'+(p.custom?'<div class="row"><b>'+p.name+'</b></div>':row(p))+'<button aria-label="上移'+p.name+'" data-move="-1" '+(!i?'disabled':'')+'>'+icon('chevron-up')+'</button><button aria-label="下移'+p.name+'" data-move="1" '+(i===arr.length-1?'disabled':'')+'>'+icon('chevron-down')+'</button><button aria-label="移除'+p.name+'" data-move="0">'+icon('trash-2')+'</button></div>').join('')
  html+='<p class="note">虚线只表示站点顺序。'+(mode==='motor'?motorNote:'点击「站内看路线」查看高德实时规划。')+'</p>'
@@ -719,6 +781,7 @@ function panel(t){
  if($('#saveCurrent'))$('#saveCurrent').onclick=()=>editSaved(currentTrip())
  if($('#openFolder'))$('#openFolder').onclick=routeFolder
  if($('#fromList'))$('#fromList').onclick=()=>openBoard((t==='food'?foodArea:activeArea?.name)||boardArea,t==='food'?'food':'spot')
+ if($('#showSheet'))$('#showSheet').onclick=showItinerary
  $$('[data-ride-photo]').forEach(b=>b.onclick=()=>openRidePhoto(+b.dataset.ridePhoto))
  if($('#routeNow'))$('#routeNow').onclick=()=>routeDialog(routeView(),t==='rides'?'motor':mode)
  if($('#useRide'))$('#useRide').onclick=()=>{
@@ -1000,7 +1063,7 @@ async function extras(d,latest=false){
 $('#info').onclick=()=>$('#credits').showModal()
 document.addEventListener('keydown',e=>{
  if(viewer.open){if(e.key==='ArrowLeft'||e.key==='ArrowRight')shiftPhoto(e.key==='ArrowLeft'?-1:1);return}
- if($('#credits').open||router.open||accountBox.open)return
+ if($('#credits').open||router.open||accountBox.open||sheet.open)return
  if(e.key==='Escape'){if(!results.hidden)endSearch();else if(view)back()}
  if(e.key==='/'&&document.activeElement!==search){e.preventDefault();search.focus()}
 })
