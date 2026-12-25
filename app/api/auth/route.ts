@@ -1,3 +1,4 @@
+import { forbiddenOrigin, preflight, forClient } from '../map-origin'
 import { scryptSync, timingSafeEqual } from 'node:crypto'
 import { db, hash, random, sessionCookie, sessionDigest, age, sessionUser, isAdmin, rescueProof } from '../identity'
 export const dynamic='force-dynamic'
@@ -89,7 +90,7 @@ async function assistance(req:Request,data:any){
  return reply(approve?{code,email:target.email,username:target.username}:{ok:true})
 }
 async function processAuth(req:Request){
- if(req.headers.get('x-hushan')!=='map'||req.headers.get('sec-fetch-site')==='cross-site'||
+ if(req.headers.get('x-hushan')!=='map'||forbiddenOrigin(req)||
    req.headers.get('content-type')?.split(';')[0]!=='application/json')return fail('请从地图页面操作',403)
  if(!req.body||Number(req.headers.get('content-length'))>2048)return fail('请求格式错误')
  const reader=req.body.getReader(), decoder=new TextDecoder()
@@ -167,6 +168,7 @@ async function processAuth(req:Request){
  return issue(member.owner,proof,recovery)
 }
 export async function POST(req:Request){
- try{return await processAuth(req)}
- catch{return fail('认证服务暂不可用，请稍后再试',503)}
+ try{return forClient(req,await processAuth(req))}
+ catch{return forClient(req,fail('认证服务暂不可用，请稍后再试',503))}
 }
+export function OPTIONS(req:Request){return preflight(req,'POST')}

@@ -1006,7 +1006,7 @@ function transact(method,value){
  })
 }
 
-const accountButton=$('#accountButton'),accountBox=$('#accountBox'),cloudAPI='/api/cloud'
+const accountButton=$('#accountButton'),accountBox=$('#accountBox'),cloudAPI=mapService+'/api/cloud'
 let lastSynced='',user=null,ready=false,sending=false,dirty=false,saveError='',previewUrls=[]
 const guestData=()=>({wish:read('wish'),visited:read('visited'),want:read('want'),trips:stored('hushan.saved.routes',[])})
 function library(){return {wish:[...wish],visited:[...visited],want:[...want],baseKey,keepPrivate:!!privateBase,trips:savedTrips.map(persistTrip)}}
@@ -1025,13 +1025,14 @@ function applyLibrary(data,merge=false){
  }catch{}
 }
 async function api(query='',method='GET',data){
- const headers={},init={method,headers,cache:'no-store'}
+ const headers={},init={method,headers,cache:'no-store',credentials:'include',redirect:'error'}
  if(method!=='GET'){
   headers['X-Hushan']='map';headers['X-Account']=encodeURIComponent(user.owner)
   if(data instanceof Blob){headers['Content-Type']='image/jpeg';init.body=data}
   else if(data){headers['Content-Type']='application/json';init.body=JSON.stringify(data)}
   init.keepalive=data instanceof Blob?false:(init.body?.length||0)<14000
  }
+ if(method==='GET'&&typeof AbortSignal.timeout==='function')init.signal=AbortSignal.timeout(10000)
  let res=await fetch(cloudAPI+query,init)
  let result=await res.json().catch(()=>null)
  if(!res.ok||!result)throw Error(result?.error||'连接失败，请稍后重试')

@@ -10,7 +10,7 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  let external=0
  const mf=new Miniflare({
   compatibilityDate:'2026-05-01',compatibilityFlags:['nodejs_compat'],modules:true,
-  bindings:{MAP_ADMINS:'test-admin',MAP_PRIVATE_BASE:JSON.stringify({owner:'test-admin',name:'杭州站',lon:120.1,lat:30.2})},
+  bindings:{MAP_WEB_ORIGIN:'https://maps.example.org',MAP_ADMINS:'test-admin',MAP_PRIVATE_BASE:JSON.stringify({owner:'test-admin',name:'杭州站',lon:120.1,lat:30.2})},
   script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['BUCKET'],
   outboundService:async()=>{external++;throw Error('不应调用外部服务')}
  })
@@ -125,5 +125,38 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  assert.equal(second.status,200)
  await db.prepare("UPDATE challenges SET expires=0 WHERE purpose='issued'").run()
  assert.equal((await auth({...reset,recovery:second.body.code})).status,401)
+ // The static client is independently hosted. Its cookie must not be
+ // interchangeable with a first-party session or sent to another origin.
+ const origin='https://maps.example.org'
+ async function remote(path,method,body,cookie='',site=origin){
+  return mf.dispatchFetch('https://local.test/api/'+path,{
+   method,headers:{'Origin':site,'X-Hushan':'map','Content-Type':'application/json',
+   'Cookie':cookie,'X-Account':self.owner,'Sec-Fetch-Site':'cross-site'},
+   body:body?JSON.stringify(body):undefined})
+ }
+ for(const path of ['auth','cloud']){
+  const options=await remote(path,'OPTIONS')
+  assert.equal(options.status,204)
+  assert.equal(options.headers.get('Access-Control-Allow-Origin'),origin)
+  assert.equal(options.headers.get('Access-Control-Allow-Credentials'),'true')
+  assert.equal((await remote(path,'OPTIONS',null,'',origin+'.invalid')).status,403)
+ }
+ const pageLogin={...login,password:newPassword}
+ assert.equal((await remote('auth','POST',pageLogin,'','https://other.invalid')).status,403)
+ const signed=await remote('auth','POST',pageLogin)
+ assert.equal(signed.status,200)
+ const cookie=signed.headers.get('set-cookie')
+ assert.match(cookie,/^__Host-hushan-pages=.*HttpOnly; Secure; SameSite=None; Partitioned/)
+ assert.equal(signed.headers.get('Access-Control-Allow-Origin'),origin)
+ const jar=cookie.split(';')[0]
+ assert.equal((await current(jar)).logged,false)
+ const profile=await (await remote('cloud','GET',null,jar)).json()
+ assert.equal(profile.owner,self.owner)
+ assert.equal(profile.library.wish[0],'鼓楼')
+ const payload={library:profile.library,revision:profile.revision}
+ assert.equal((await remote('cloud','POST',payload,jar,'https://other.invalid')).status,403)
+ assert.equal((await remote('cloud','POST',payload,jar)).status,200)
+ assert.equal((await remote('auth','POST',{action:'logout'},jar)).status,200)
+ assert.equal((await (await remote('cloud','GET',null,jar)).json()).logged,false)
  assert.equal(external,0)
 })

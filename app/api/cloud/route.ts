@@ -1,3 +1,4 @@
+import { forbiddenOrigin, preflight, forClient } from '../map-origin'
 import {env} from 'cloudflare:workers'
 import {sessionUser,isAdmin,privateBase} from '../identity'
 import names from './spots.json'
@@ -12,7 +13,7 @@ const validId=(s:string)=>/^[a-f0-9-]{36}$/.test(s)
 async function account(owner:string){
  return db().prepare('SELECT nickname,library,revision FROM accounts WHERE owner=?').bind(owner).first<{nickname:string|null,library:string,revision:number}>()
 }
-export async function GET(req:Request){
+async function read(req:Request){
  const q=new URL(req.url).searchParams
  const id=q.get('image')
  if(id){
@@ -64,7 +65,7 @@ function jpeg(b:Uint8Array){
  return false
 }
 async function change(req:Request){
- if(req.headers.get('x-hushan')!=='map'||req.headers.get('sec-fetch-site')==='cross-site')return fail('请从地图页面操作',403)
+ if(req.headers.get('x-hushan')!=='map'||forbiddenOrigin(req))return fail('请从地图页面操作',403)
  const u=await sessionUser(req)
  if(!u)return fail('请先登录',401)
  const owner=u.userId
@@ -127,5 +128,7 @@ async function change(req:Request){
  if(!result.meta.changes)return fail('收藏已在其他窗口更改，请刷新后重试',409)
  return json({revision:v+1})
 }
-export async function POST(req:Request){return change(req)}
-export async function DELETE(req:Request){return change(req)}
+export async function POST(req:Request){return forClient(req,await change(req))}
+export async function DELETE(req:Request){return forClient(req,await change(req))}
+export async function GET(req:Request){return forClient(req,await read(req))}
+export function OPTIONS(req:Request){return preflight(req,'GET, POST, DELETE')}

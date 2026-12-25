@@ -1,10 +1,10 @@
-name: 发布地图入口
+name: 发布杭州旅行地图
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/pages.yml']
+    paths: ['public/**', '.github/workflows/pages.yml']
 
 permissions:
   contents: read
@@ -17,55 +17,34 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: 生成入口页面
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 检查地图并写入公开接口地址
         env:
           MAP_PUBLIC_URL: ${{ secrets.MAP_PUBLIC_URL }}
         run: |
+          node --check public/app.js
+          node --check public/account.js
           python3 - <<'PY'
-          import html
-          import os
+          import json, os
           from pathlib import Path
           from urllib.parse import urlsplit
 
-          target = os.environ['MAP_PUBLIC_URL'].strip()
-          parts = urlsplit(target)
-          if (parts.scheme != 'https' or not parts.hostname or parts.username
-                  or parts.password or parts.query or parts.fragment):
-              raise SystemExit('请配置有效的 HTTPS 站点网址')
-          document = """<!doctype html>
-          <html lang="zh-CN">
-          <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
-          <meta name="referrer" content="no-referrer">
-          <title>湖山之间 · 杭州旅行地图</title>
-          <noscript><meta http-equiv="refresh" content="0;url=@@URL@@"></noscript>
-          <style>
-            body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fffdf4;color:#174e40;text-align:center;font-family:system-ui,sans-serif}
-            h1{font-family:serif;letter-spacing:.14em}a{color:inherit;text-underline-offset:.25em}
-          </style>
-          </head>
-          <body>
-          <main><h1>湖山之间</h1><p>正在打开杭州旅行地图…</p>
-          <a id="map" href="@@URL@@">打开地图</a></main>
-          <script>
-            const link = document.getElementById('map');
-            const target = new URL(link.href);
-            const params = new URLSearchParams(location.search);
-            for (const key of ['ride', 'spot']) {
-              if (params.has(key)) target.searchParams.set(key, params.get(key));
-            }
-            link.href = target.href;
-            location.replace(link.href);
-          </script>
-          </body>
-          </html>"""
-          Path('site').mkdir(exist_ok=True)
-          Path('site/index.html').write_text(document.replace('@@URL@@', html.escape(target)), encoding='utf-8')
+          service = urlsplit(os.environ['MAP_PUBLIC_URL'].strip())
+          if (service.scheme != 'https' or not service.hostname or service.username is not None
+                  or service.password is not None or service.query or service.fragment
+                  or service.path not in ('', '/')):
+              raise SystemExit('请配置数据服务的 HTTPS 根地址')
+          site = Path('public')
+          if not (site / 'index.html').is_file() or not (site / 'photo').is_dir():
+              raise SystemExit('缺少地图资源')
+          origin = 'https://' + service.netloc
+          (site / 'service.js').write_text("const mapService = " + json.dumps(origin) + ";\n", encoding='utf-8')
           PY
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
+          path: public
 
   deploy:
     needs: build
@@ -77,6 +56,5 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - name: 发布到 GitHub Pages
+      - uses: actions/deploy-pages@v4
         id: publish
-        uses: actions/deploy-pages@v4

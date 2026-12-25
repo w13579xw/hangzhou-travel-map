@@ -1,3 +1,4 @@
+import { isMapClient } from './map-origin'
 import { env } from 'cloudflare:workers'
 import { createHash, randomBytes } from 'node:crypto'
 
@@ -8,8 +9,9 @@ const cookie='__Host-hushan'
 export const age=7*24*60*60
 export const sessionCookie=(token:string)=>cookie+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(token?age:0)
 export function sessionDigest(req:Request){
- const part=req.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))
- const value=part?.slice(cookie.length+1)
+ const name=isMapClient(req)?cookie+'-pages':cookie
+ const part=req.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='))
+ const value=part?.slice(name.length+1)
  return value&&/^[a-f0-9]{64}$/.test(value)?hash(value):null
 }
 export async function sessionUser(req:Request){

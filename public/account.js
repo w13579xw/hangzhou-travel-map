@@ -1,6 +1,6 @@
 'use strict'
 async function requestAuth(data){
- const response=await fetch('/api/auth',{method:'POST',cache:'no-store',credentials:'same-origin',
+ const response=await fetch(mapService+'/api/auth',{method:'POST',cache:'no-store',credentials:'include',redirect:'error',
   headers:{'X-Hushan':'map','Content-Type':'application/json'},body:JSON.stringify(data)})
  const result=await response.json().catch(()=>null)
  if(!response.ok||!result)throw Error(result?.error||'网络连接失败，请稍后重试')
@@ -9,7 +9,7 @@ async function requestAuth(data){
 async function logoutAccount(){
  if(sending)return toast('收藏同步中，请稍候')
  if(dirty&&!confirm('还有记录未同步，仍要退出吗？'))return
- try{await requestAuth({action:'logout'});dirty=false;location.replace('/')}
+ try{await requestAuth({action:'logout'});dirty=false;location.replace('./')}
  catch(e){toast(e.message)}
 }
 function accountForm(spot,mode='login',initial=''){
@@ -47,9 +47,9 @@ function accountForm(spot,mode='login',initial=''){
   status.textContent=login?'正在登录…':register?'正在注册…':'正在重置密码…'
   try{
    const result=await requestAuth({...data,action:mode})
-   const next=()=>location.replace(spot?'/?spot='+encodeURIComponent(spot.name):'/')
+   const next=()=>location.replace(spot?'./?spot='+encodeURIComponent(spot.name):'./')
    if(result.recovery)return recoveryDialog(result.recovery,reset,next)
-   if(!(await api()).logged)throw Error('登录状态未能保存，请允许本站使用 Cookie 后重试')
+   if(!(await api()).logged)throw Error('登录状态未能保存，请使用支持分区 Cookie 的浏览器并允许保存登录状态')
    next()
   }catch(err){
    status.textContent=err.message
