@@ -1,14 +1,14 @@
 # 湖山之间 · 杭州旅行地图
 
-[**打开杭州旅行地图**](https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/)　·　[查看萧山天路 · 戴村](https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/?ride=daicun)
+[**打开杭州旅行地图**](https://w13579xw.github.io/hangzhou-travel-map/)　·　[查看萧山天路 · 戴村](https://w13579xw.github.io/hangzhou-travel-map/?ride=daicun)
 
 ## 手机和电脑怎么打开
 
-把下面的网址发给朋友即可。网站已公开，联网就能用，无需连接同一个 Wi-Fi、下载代码或注册账号。分享者的电脑关机也不影响访问。
+把下面的分享链接发给朋友即可。打开后会自动跳转到地图主站，地址栏随之变化。网站已公开，联网就能用，无需连接同一个 Wi-Fi、下载代码或注册账号。分享者的电脑关机也不影响访问。
 
-https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/
+https://w13579xw.github.io/hangzhou-travel-map/
 
-[![用手机扫码打开杭州旅行地图](docs/hangzhou-map-qr.png)](https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/)
+[![用手机扫码打开杭州旅行地图](docs/hangzhou-map-qr.png)](https://w13579xw.github.io/hangzhou-travel-map/)
 
 - **手机**　点击链接，或用手机相机扫描上方二维码。单指拖动地图，双指缩放。若聊天软件内打开后显示空白，请复制完整网址到 Safari 或 Chrome 打开。
 - **电脑**　用浏览器打开网址，按住鼠标左键拖动地图，滚动滚轮缩放。也可使用地图上的「＋」「−」按钮。
@@ -24,7 +24,7 @@ https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/
 ## 换设备和分享照片
 
 - **游客记录**只保留在当前设备的当前浏览器中。换浏览器、清除网站数据或关闭无痕窗口后，可能无法找回。
-- **跨设备同步**　使用用户名、邮箱和密码注册本站账号，无需 ChatGPT 账号。已有游客记录时，在原浏览器登录，打开「我的账号 → 合并本机记录」。同步完成后，在另一台设备登录同一账号，即可查看收藏、足迹和已收藏的路线。正在编辑的行程不会自动同步。
+- **跨设备同步**　使用用户名、邮箱和密码注册本站账号。已有游客记录时，在原浏览器登录，打开「我的账号 → 合并本机记录」。同步完成后，在另一台设备登录同一账号，即可查看收藏、足迹和已收藏的路线。正在编辑的行程不会自动同步。
 - **照片和隐私**　登录后可设置公开昵称、发布照片，在大图中删除自己发布的照片。发布的照片和昵称对所有人可见，个人收藏和足迹仅自己可见。
 
 ## 找回密码
@@ -61,6 +61,12 @@ npm run check
 
 邮箱以小写形式保存在私有账号表中，账号服务不会发送邮件，也不以邮箱所有权作为身份凭据。密码使用独立盐和 scrypt 计算摘要。恢复码与会话令牌只保存摘要。会话有效期 7 天，退出后立即失效。
 
+## 维护分享入口
+
+GitHub Pages 只发布跳转页面。地图、登录和收藏仍由主站提供。入口会保留 `ride` 和 `spot` 参数，方便直接分享摩旅线路和景点。
+
+更换主站时，在仓库的 Actions secrets 中更新 `MAP_PUBLIC_URL`，填写主站的 HTTPS 首页地址。然后在 Actions 中手动运行「发布地图入口」。只要分享入口不变，二维码就可以继续使用。
+
 ## 独立部署
 
 1. 在自己的 Cloudflare 账号创建 D1 数据库和 R2 存储桶。按实际资源修改 `wrangler.jsonc` 的数据库 ID 和资源名，绑定名保持 `DB`、`BUCKET`。
@@ -69,7 +75,7 @@ npm run check
 
 ## 数据与素材
 
-- 萧山天路的[戴村冬日骑行](https://hushan-hangzhou-6m8k.zanyjive256.chatgpt.site/?ride=daicun)相册收录了 [ez 的小红书笔记](https://www.xiaohongshu.com/explore/6b2bed8e000000001203d97f)中的 14 张照片，摄影作品权利归原作者所有。六站按行程顺序排列，从青山村经云上·壹号驿站、萧山天路·狮山观景平台、云石度假山庄、方溪村到戴村仙女湖景区。行程采用摩托车规划，重绘路线仅供示意，实际里程以可通行道路为准。
+- 萧山天路的[戴村冬日骑行](https://w13579xw.github.io/hangzhou-travel-map/?ride=daicun)相册收录了 [ez 的小红书笔记](https://www.xiaohongshu.com/explore/6b2bed8e000000001203d97f)中的 14 张照片，摄影作品权利归原作者所有。六站按行程顺序排列，从青山村经云上·壹号驿站、萧山天路·狮山观景平台、云石度假山庄、方溪村到戴村仙女湖景区。行程采用摩托车规划，重绘路线仅供示意，实际里程以可通行道路为准。
 
 - 地图基于 [OpenFreeMap](https://openfreemap.org/)、[OpenMapTiles](https://openmaptiles.org/) 和 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，地形来自 [Mapzen](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)，区县轮廓来自阿里云 DataV。
 - 照片来源、作者和许可信息见 [景点数据](public/data.js) 和相册署名。部分图片经过缩放和格式转换。各项素材依原作者许可使用，转载时请保留相应署名与许可。

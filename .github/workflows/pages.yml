@@ -1,0 +1,82 @@
+name: 发布地图入口
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pages.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 生成入口页面
+        env:
+          MAP_PUBLIC_URL: ${{ secrets.MAP_PUBLIC_URL }}
+        run: |
+          python3 - <<'PY'
+          import html
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          target = os.environ['MAP_PUBLIC_URL'].strip()
+          parts = urlsplit(target)
+          if (parts.scheme != 'https' or not parts.hostname or parts.username
+                  or parts.password or parts.query or parts.fragment):
+              raise SystemExit('请配置有效的 HTTPS 站点网址')
+          document = """<!doctype html>
+          <html lang="zh-CN">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="referrer" content="no-referrer">
+          <title>湖山之间 · 杭州旅行地图</title>
+          <noscript><meta http-equiv="refresh" content="0;url=@@URL@@"></noscript>
+          <style>
+            body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fffdf4;color:#174e40;text-align:center;font-family:system-ui,sans-serif}
+            h1{font-family:serif;letter-spacing:.14em}a{color:inherit;text-underline-offset:.25em}
+          </style>
+          </head>
+          <body>
+          <main><h1>湖山之间</h1><p>正在打开杭州旅行地图…</p>
+          <a id="map" href="@@URL@@">打开地图</a></main>
+          <script>
+            const link = document.getElementById('map');
+            const target = new URL(link.href);
+            const params = new URLSearchParams(location.search);
+            for (const key of ['ride', 'spot']) {
+              if (params.has(key)) target.searchParams.set(key, params.get(key));
+            }
+            link.href = target.href;
+            location.replace(link.href);
+          </script>
+          </body>
+          </html>"""
+          Path('site').mkdir(exist_ok=True)
+          Path('site/index.html').write_text(document.replace('@@URL@@', html.escape(target)), encoding='utf-8')
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: 发布到 GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@v4
