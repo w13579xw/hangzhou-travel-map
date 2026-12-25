@@ -485,7 +485,8 @@ function toggle(arr,d){
 }
 
 const router=$('#router')
-router.onclose=()=>router.replaceChildren()
+let stopOverview=()=>{}
+router.onclose=()=>{stopOverview();router.replaceChildren()}
 function modeButtons(v){
  return '<div class="modes">'+Object.entries(modes).map(([key,n])=>'<button class="'+(v===key?'chosen':'')+'" data-mode="'+key+'">'+icon(({motor:'motorbike',walk:'footprints',ride:'bike'})[key]||key)+n+'</button>').join('')+'</div>'
 }
@@ -495,22 +496,119 @@ function amap(ds,travel){
  return 'https://www.amap.com/ssr/embed/dir?from='+part(ds[0])+'&to='+part(ds.at(-1))+'&platform=pc&type='+travel+(ds.length>2?'&via='+ds.slice(1,-1).map(part).join(';'):'')
 }
 function routeDialog(ds,travel=mode){
- let leg=0
  if(!ds[0])return selectStart(()=>routeDialog([start,...ds.slice(1)],travel))
+ const legs=ds.slice(1).map((p,i)=>[ds[i],p])
+ let leg=legs.length===1?1:0
  function render(){
- let legs=travel==='car'&&ds.length<=12?[ds]:ds.slice(1).map((d,i)=>[ds[i],d])
- let seg=legs[leg]
- router.innerHTML='<div class="title"><h2>高德路线</h2>'+closeButton+'</div>'+modeButtons(travel)+(legs.length>1?'<select aria-label="选择路段">'+legs.map((l,i)=>'<option value="'+i+'" '+(i===leg?'selected':'')+'>第 '+(i+1)+' 段　'+l[0].name+' → '+l.at(-1).name+'</option>').join('')+'</select>':'<div class="routeLabel">'+ds.map(p=>p.name).join(' → ')+'</div>')+'<iframe title="高德地图路线规划" referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="routeNote">'+(travel==='motor'?motorNote:'路线由高德在线规划。')+'<button class="retry">重新加载</button></div>'
- router.querySelector('.close').onclick=()=>router.close()
- const reload=()=>router.querySelector('iframe').src=amap(seg,travel)
- router.querySelector('.retry').onclick=reload
- router.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{travel=b.dataset.mode;leg=0;render()})
- if(legs.length>1)router.querySelector('select').onchange=e=>{leg=Number(e.target.value);render()}
- reload()
+  stopOverview()
+  const overview=!leg&&(travel!=='car'||ds.length>12)
+  const pair=leg?legs[leg-1]:ds
+  const label=([a,b])=>htmlText(a.name)+' → '+htmlText(b.name)
+  const select=legs.length>1?'<select aria-label="选择路段"><option value="0">全程 · '+label([ds[0],ds.at(-1)])+'（共 '+legs.length+' 段）</option>'+
+   legs.map((l,i)=>'<option value="'+(i+1)+'">第 '+(i+1)+' 段　'+label(l)+'</option>').join('')+'</select>':'<div class="routeLabel">'+label(pair)+'</div>'
+  const content=overview?'<div class="wholeTrip"><div class="wholeMap"><canvas aria-label="全程路线示意图"></canvas><div class="mapZoom"><button aria-label="放大路线">＋</button><button aria-label="缩小路线">−</button><button aria-label="显示全程">'+icon('map')+'</button></div><small>© OpenStreetMap 贡献者</small></div><div class="legList"><h3>'+modes[travel]+'全程 · '+ds.length+' 站</h3>'+
+    ds.map((p,i)=>'<button class="legItem" data-leg="'+Math.min(i+1,legs.length)+'"><b>'+(i===0?'起':i===ds.length-1?'终':i)+'</b><span>'+htmlText(p.name)+(i<legs.length?'<small>查看第 '+(i+1)+' 段高德路线</small>':'')+'</span>'+icon('chevron-right')+'</button>').join('')+'</div></div>':
+    '<iframe title="高德地图路线规划" referrerpolicy="strict-origin-when-cross-origin"></iframe>'
+  router.innerHTML='<div class="title"><h2>'+(overview?'全程路线':'高德路线')+'</h2>'+closeButton+'</div>'+modeButtons(travel)+select+content+
+    '<div class="routeNote">'+(overview?'全程图显示途经顺序，点选路段查看高德规划。'+(travel==='motor'?'出发前请核实限摩和道路管制。':''):(travel==='motor'?motorNote:'路线由高德在线规划。'))+
+    (overview?'':'<button class="retry">重新加载</button>')+'</div>'
+  router.querySelector('.close').onclick=()=>router.close()
+  router.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{travel=b.dataset.mode;render()})
+  const picker=router.querySelector('select')
+  if(picker){
+   picker.value=String(leg)
+   picker.onchange=()=>{leg=Number(picker.value);render()}
+  }
+  if(!router.open)router.showModal()
+  if(overview){
+   router.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>{leg=Number(b.dataset.leg);render()})
+   stopOverview=drawOverview(router.querySelector('canvas'),ds)
+  }else{
+   const reload=()=>router.querySelector('iframe').src=amap(pair,travel)
+   router.querySelector('.retry').onclick=reload
+   reload()
+  }
  }
- render();if(!router.open)router.showModal()
+ render()
 }
 
+// The embedded planner accepts intermediate stops only for driving. Keep all
+// other modes intact and fit every point on the same illustrated basemap.
+function drawOverview(canvas,ds){
+ const ctx=canvas.getContext('2d'),heightPad=40
+ const paths=ds.slice(1).map((p,i)=>daicunLines[circuitLeg(ds[i],p)]||[ds[i].xy,p.xy])
+ const coords=paths.flat(),xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1])
+ const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
+ const images=new Map(),controls=canvas.nextElementSibling.children
+ let z=1,dx=0,dy=0,drag,active=true
+ function draw(){
+  if(!active)return
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio||1,2)
+  if(!w||!h)return
+  canvas.width=w*dpr;canvas.height=h*dpr
+  ctx.scale(dpr,dpr)
+  const scale=z*Math.min(2.6,Math.max(60,w-98)/(right-left||1),Math.max(60,h-heightPad*2)/(bottom-top||1))
+  const xy=([x,y])=>[(x-(left+right)/2)*scale+w/2-14+dx,(y-(top+bottom)/2)*scale+h/2+dy]
+  const layer=(k,x,y,width)=>{
+   const [l,t]=xy([x,y]),size=width*scale
+   if(l>w||t>h||l+size<0||t+size<0)return
+   if(!images.has(k)){
+    const img=new Image()
+    images.set(k,img);img.onload=draw;img.src=k+'.webp'
+   }
+   const img=images.get(k)
+   if(img.complete&&img.naturalWidth)ctx.drawImage(img,l,t,size,size*img.naturalHeight/img.naturalWidth)
+  }
+  const base=([n,x,y,m])=>layer(n,x,y,(n===13?6144:4608)*m)
+  base(layers[2])
+  if(scale>.032)base(layers[1])
+  if(scale>.09)for(const [l,t] of zones)layer('zone'+l+'_'+t,(l*2-6827)*1024,(t*2-3371)*1024,6144)
+  if(scale>.13)base(layers[0])
+  ctx.lineJoin=ctx.lineCap='round'
+  paths.forEach(line=>{
+   ctx.beginPath()
+   line.forEach(p=>ctx.lineTo(...xy(p)))
+   ctx.lineWidth=7;ctx.strokeStyle='#fffdf3';ctx.stroke()
+   ctx.strokeStyle='#116956';ctx.lineWidth=4
+   if(line.length===2)ctx.setLineDash([7,5])
+   ctx.stroke();ctx.setLineDash([])
+  })
+  const boxes=[]
+  const order=[0,ds.length-1,...ds.slice(1,-1).map((_,i)=>i+1)]
+  for(const i of order){
+   const [x,y]=xy(ds[i].xy)
+   if(x<0||y<0||x>w||y>h)continue
+   const last=i===ds.length-1
+   const accent=last?'#a44a2a':'#155f50'
+   const n=!i?'起':last?'终':i
+   ctx.font='bold 13px "Microsoft YaHei", sans-serif'
+   const label=n+' '+ds[i].name.replace('萧山天路·','').slice(0,12)
+   const span=ctx.measureText(label).width+18
+   let pos=null
+   for(const off of [-23,23,-54,54,-85,85,-116,116]){
+    const u=lim(x,span/2+4,w-span/2-4),v=y+off
+    if(v<15||v>h-17||u+span/2>w-52&&v<132)continue
+    if(boxes.every(b=>Math.abs(u-b[0])>(b[2]+span)/2+4||Math.abs(v-b[1])>28)){pos=[u,v,span];break}
+   }
+   ctx.fillStyle=accent;ctx.strokeStyle=accent;ctx.lineWidth=1.5
+   if(pos){
+    const [u,v]=pos;boxes.push(pos)
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke()
+    ctx.beginPath();ctx.roundRect(u-span/2,v-12,span,24,8);ctx.fill()
+    ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,u,v)
+   }
+   ctx.beginPath();ctx.arc(x,y,4,0,2*Math.PI);ctx.fillStyle=accent;ctx.fill();ctx.strokeStyle='white';ctx.stroke()
+  }
+ }
+ function zoomBy(factor){const old=z;z=lim(z*factor,1,32);dx*=z/old;dy*=z/old;draw()}
+ controls[0].onclick=()=>zoomBy(1.6);controls[1].onclick=()=>zoomBy(1/1.6)
+ controls[2].onclick=()=>{dx=dy=0;z=1;draw()}
+ canvas.onpointerdown=e=>{drag=[e.clientX-dx,e.clientY-dy];canvas.setPointerCapture(e.pointerId)}
+ canvas.onpointermove=e=>{if(drag){dx=e.clientX-drag[0];dy=e.clientY-drag[1];draw()}}
+ canvas.onlostpointercapture=()=>{drag=null}
+ const resize=new ResizeObserver(draw);resize.observe(canvas);draw()
+ return ()=>{active=false;resize.disconnect();images.forEach(im=>im.onload=null)}
+}
 const htmlText=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 function slimPoint(p){return {lon:Number(p.lon),lat:Number(p.lat),name:p.name}}
 function cleanTrip({origin,stops,travel,title}){
@@ -776,7 +874,7 @@ function panel(t){
  html+='<div class="modes shelves">'+Object.entries(shelves).map(([k,a])=>'<button class="'+(foot===k?'chosen':'')+'" data-foot="'+k+'">'+shelfNames[k]+' '+(a.length+Number(k==='wish'&&!!privateBase))+'</button>').join('')+'</div><p class="note">'+privateNote()+'</p>'
  if(foot==='wish'){
   html+=baseControl()
-  if(privateBase)html+='<div class="privateBase">'+icon('flag')+'私人起点<small>仅自己可见</small><button class="text" id="removeBase">移除</button></div>'
+  if(privateBase)html+='<div class="privateBase">'+icon('flag')+htmlText(privateBase.name)+'<small>仅自己可见</small><button class="text" id="removeBase">移除</button></div>'
  }
  }else if(t==='food'){
  html+='<div class="modes foodKinds">'+foodKinds.map((n,i)=>'<button class="'+(foodKind===i?'chosen':'')+'" data-kind="'+i+'">'+n+'</button>').join('')+'</div><div class="flex foodSelector"><select aria-label="美食区域"><option value="">全杭州</option>'+Array.from(new Set(restaurants.map(p=>p.area))).map(n=>'<option '+(foodArea===n?'selected':'')+'>'+n+'</option>').join('')+'</select><small>'+(start?'按距出发地的直线距离排序':'可在收藏中设置起点')+'</small></div>'
@@ -919,6 +1017,10 @@ function applyLibrary(data,merge=false){
  for(let k of ['visited','want'])for(let name of data[k]||[])if(place(name)&&!visited.includes(name)&&!want.includes(name))shelves[k].push(name)
  for(let s of data.trips||[])try{
  let t=cleanTrip(s)
+ if(privateBase&&matchesStop(t.origin,privateBase)){
+  if(t.title===defaultTitle(t))t.title=''
+  t.origin=privateBase
+ }
  if(!savedTrips.some(a=>sameTrip(a,t)))savedTrips.push(t)
  }catch{}
 }

@@ -27,7 +27,7 @@ export function privateBase(owner:string){
  try{
   const x=JSON.parse(settings.MAP_PRIVATE_BASE||'null')
   if(x?.owner===owner&&Number.isFinite(x.lon)&&Number.isFinite(x.lat))
-   return {name:'私人起点',lon:x.lon,lat:x.lat}
+   return {name:typeof x.name==='string'&&x.name.trim()?x.name.trim().slice(0,32):'私人起点',lon:x.lon,lat:x.lat}
  }catch{}
  return null
 }

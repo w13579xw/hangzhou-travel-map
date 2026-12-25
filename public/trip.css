@@ -108,3 +108,29 @@ iframe{border:0;background:#eef2e8;width:100%;height:64dvh;min-height:130px}
 #accountBox .adminRow{padding:12px 0;border-top:1px solid #e2ded2;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .adminRow b{flex:1;overflow-wrap:anywhere}
 #accountBox [role=status]{overflow-wrap:anywhere}
+
+#router .wholeTrip{display:grid;grid-template-columns:minmax(0,1fr) min(31%,296px);height:60dvh;min-height:185px;margin:0 16px;overflow:hidden;border:1px solid #dce3d8;border-radius:14px;background:#fcfbf2}
+.wholeMap{position:relative;min-height:0;min-width:0;background:#f4edcf}
+.wholeMap canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:grab}
+.wholeMap canvas:active{cursor:grabbing}
+.wholeMap>small{position:absolute;bottom:0;left:0;padding:1px 5px;background:#fffdf6cb;font-size:11px;pointer-events:none}
+.mapZoom{position:absolute;right:10px;top:10px;display:grid;background:#fffef5;box-shadow:0 2px 9px #233d3726;border-radius:10px;overflow:hidden}
+.mapZoom button{width:36px;height:36px;display:grid;place-items:center;font-size:19px;color:var(--teal)}
+.mapZoom svg,.legItem svg{width:17px;height:17px}
+.legList{overflow:auto;overscroll-behavior:contain;padding:0 12px}
+.legList h3{margin:0;padding:13px 3px;font-size:15px;color:var(--teal);background:#fcfbf2;position:sticky;top:0;z-index:1}
+.legItem{width:100%;display:flex;gap:9px;align-items:center;padding:9px 3px;text-align:left;border-top:1px solid #e2e7db;font-size:14px;line-height:1.5}
+.legItem b{background:var(--teal);color:white;min-width:24px;line-height:24px;border-radius:14px;font-size:12px;text-align:center;flex:none}
+.legItem span{overflow-wrap:anywhere}
+.legItem small{display:block;color:#62756b;font-size:12px}
+.legItem svg{margin-left:auto;flex:none;color:var(--teal)}
+.legItem:last-child b{background:#a44a2a}
+.legItem:hover,.mapZoom button:hover{background:#ebf2e9}
+#router select{min-width:0;max-width:calc(100% - 32px);text-overflow:ellipsis}
+@media(max-width:700px){
+ #router .wholeTrip{grid-template-columns:100%;grid-template-rows:minmax(0,1fr) auto;height:61dvh;margin:0 10px}
+ .legList{display:flex;padding:0 6px;scroll-snap-type:x proximity}
+ .legList h3{display:none}
+ .legItem{width:auto;flex:none;max-width:230px;padding:8px;scroll-snap-align:start;border-top:0}
+ .legItem+.legItem{border-left:1px solid #dde3d9}
+}

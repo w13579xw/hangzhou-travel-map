@@ -10,7 +10,7 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  let external=0
  const mf=new Miniflare({
   compatibilityDate:'2026-05-01',compatibilityFlags:['nodejs_compat'],modules:true,
-  bindings:{MAP_ADMINS:'test-admin',MAP_PRIVATE_BASE:JSON.stringify({owner:'test-admin',lon:120.1,lat:30.2})},
+  bindings:{MAP_ADMINS:'test-admin',MAP_PRIVATE_BASE:JSON.stringify({owner:'test-admin',name:'杭州站',lon:120.1,lat:30.2})},
   script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['BUCKET'],
   outboundService:async()=>{external++;throw Error('不应调用外部服务')}
  })
@@ -89,7 +89,7 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  const admin=await auth({action:'login',identifier:'云端管理',password})
  const adminInfo=await current(admin.cookie)
  assert.equal(adminInfo.admin,true)
- assert.equal(adminInfo.privateBase.name,'私人起点')
+ assert.equal(adminInfo.privateBase.name,'杭州站')
  assert.equal(adminInfo.library.baseKey,'@private')
  assert.equal((await current(other.cookie)).privateBase,null)
  const pick={...library,baseKey:'鼓楼',keepPrivate:true}
