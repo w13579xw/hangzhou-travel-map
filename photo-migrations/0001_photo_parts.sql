@@ -1,0 +1,6 @@
+CREATE TABLE photo_parts (
+  id TEXT NOT NULL,
+  part INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (id, part)
+) WITHOUT ROWID;

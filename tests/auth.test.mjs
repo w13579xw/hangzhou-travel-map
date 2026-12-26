@@ -11,7 +11,7 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  const mf=new Miniflare({
   compatibilityDate:'2026-05-01',compatibilityFlags:['nodejs_compat'],modules:true,
   bindings:{MAP_WEB_ORIGIN:'https://maps.example.org',MAP_ADMINS:'test-admin',MAP_PRIVATE_BASE:JSON.stringify({owner:'test-admin',name:'杭州站',lon:120.1,lat:30.2})},
-  script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['BUCKET'],
+  script:bundle.outputFiles[0].text,d1Databases:['DB','PHOTOS_DB'],
   outboundService:async()=>{external++;throw Error('不应调用外部服务')}
  })
  t.after(()=>mf.dispose())
@@ -50,6 +50,25 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  assert.equal(self.username,username)
  assert(!JSON.stringify(self).includes(email))
  assert(!JSON.stringify(self).includes(recovery))
+ const photoDB=await mf.getD1Database('PHOTOS_DB')
+ await photoDB.prepare(readFileSync('photo-migrations/0001_photo_parts.sql','utf8')).run()
+ assert.equal((await call('cloud',{nickname:'湖边'},account.cookie,self.owner)).status,200)
+ const headers={'X-Hushan':'map','Content-Type':'image/jpeg',Cookie:account.cookie,'X-Account':self.owner}
+ const api='https://local.test/api/cloud'
+ const fixture=readFileSync('public/photo/leifeng1.jpg')
+ const image=Buffer.concat([fixture.subarray(0,-2),Buffer.alloc(550000,1),fixture.subarray(-2)])
+ const upload=await mf.dispatchFetch(api+'?spot='+encodeURIComponent('雷峰塔'),{method:'POST',headers,body:image})
+ assert.equal(upload.status,200)
+ const {id}=await upload.json()
+ const link=api+'?image='+id
+ const saved=await mf.dispatchFetch(link)
+ assert.equal(saved.status,200)
+ const buffer=Buffer.from(await saved.arrayBuffer())
+ assert.ok(buffer.length>550000)
+ assert.equal(buffer.readUInt16BE(buffer.length-2),0xffd9)
+ assert.equal((await mf.dispatchFetch(link,{method:'DELETE',headers})).status,200)
+ assert.equal((await mf.dispatchFetch(link)).status,404)
+ assert.equal((await photoDB.prepare('SELECT count(*) AS n FROM photo_parts').first()).n,0)
  const library={wish:['鼓楼','云上·壹号驿站'],visited:['青山村'],want:['戴村仙女湖景区'],trips:[]}
  assert.equal((await call('cloud',{library,revision:0},account.cookie,self.owner)).status,200)
  await call('auth',{action:'logout'},account.cookie)

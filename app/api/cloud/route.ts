@@ -7,7 +7,27 @@ const spots=new Set(names)
 const json=(obj:unknown,status=200)=>Response.json(obj,{status,headers:{'cache-control':'private,no-store','x-content-type-options':'nosniff'}})
 const fail=(error:string,status=400)=>json({error},status)
 const db=()=>env.DB!
-const storage=()=>env.BUCKET!
+// Optional R2 binding. Without R2, keep image data in a separate D1 database.
+const photoDB=()=> env.PHOTOS_DB!
+const chunkSize=512*1024
+async function readImage(id:string){
+ if(env.BUCKET)return (await env.BUCKET.get(file(id)))?.body
+ const {results}=await photoDB().prepare('SELECT part, data FROM photo_parts WHERE id=? ORDER BY part').bind(id).all<{part:number,data:ArrayBuffer|number[]}>()
+ if(!results.length||results.some((r,i)=>r.part!==i))return null
+ return new Blob(results.map(r=>new Uint8Array(r.data)),{type:'image/jpeg'})
+}
+async function saveImage(id:string,clean:Uint8Array){
+ if(env.BUCKET)return env.BUCKET.put(file(id),clean,{httpMetadata:{contentType:'image/jpeg'}})
+ const store=photoDB()
+ const insert=store.prepare('INSERT INTO photo_parts (id,part,data) VALUES (?,?,?)')
+ const parts=[]
+ for(let i=0;i<clean.length;i+=chunkSize)parts.push(insert.bind(id,i/chunkSize,clean.slice(i,i+chunkSize)))
+ await store.batch(parts)
+}
+async function deleteImage(id:string){
+ if(env.BUCKET)return env.BUCKET.delete(file(id))
+ await photoDB().prepare('DELETE FROM photo_parts WHERE id=?').bind(id).run()
+}
 const file=(id:string)=>'gallery/'+id+'.jpg'
 const validId=(s:string)=>/^[a-f0-9-]{36}$/.test(s)
 async function account(owner:string){
@@ -18,8 +38,8 @@ async function read(req:Request){
  const id=q.get('image')
  if(id){
   if(!validId(id)||!(await db().prepare('SELECT id FROM photos WHERE id=?').bind(id).first()))return fail('照片不存在',404)
-  const obj=await storage().get(file(id))
-  return obj?new Response(obj.body,{headers:{'content-type':'image/jpeg','x-content-type-options':'nosniff','cache-control':'no-store','content-security-policy':"default-src 'none'"}}):fail('照片不存在',404)
+  const obj=await readImage(id)
+  return obj?new Response(obj,{headers:{'content-type':'image/jpeg','x-content-type-options':'nosniff','cache-control':'no-store','content-security-policy':"default-src 'none'"}}):fail('照片不存在',404)
  }
  const u=await sessionUser(req)
  const spot=q.get('spot')
@@ -76,7 +96,7 @@ async function change(req:Request){
   if(!validId(id))return fail('无效照片')
   const result=await db().prepare('DELETE FROM photos WHERE id=? AND owner=?').bind(id,owner).run()
   if(!result.meta.changes)return fail('没有这张照片的删除权限',403)
-  await storage().delete(file(id))
+  await deleteImage(id)
   return json({ok:true})
  }
  const spot=q.get('spot')
@@ -103,7 +123,7 @@ async function change(req:Request){
   const id=crypto.randomUUID(),now=Date.now()
   const result=await db().prepare('INSERT INTO photos(id,owner,spot,created) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM photos WHERE owner=? AND created>?)<50 AND (SELECT COUNT(*) FROM photos WHERE spot=? AND owner=?)<30').bind(id,owner,spot,now,owner,now-86400000,spot,owner).run()
   if(!result.meta.changes)return fail('已达上传限额，请稍后再试',429)
-  try{await storage().put(file(id),clean,{httpMetadata:{contentType:'image/jpeg'}})}
+  try{await saveImage(id,clean)}
   catch{await db().prepare('DELETE FROM photos WHERE id=?').bind(id).run();return fail('照片未保存，请重试',503)}
   return json({id})
  }

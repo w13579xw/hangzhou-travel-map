@@ -7,7 +7,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:local": "wrangler d1 migrations apply DB --local && wrangler d1 migrations apply PHOTOS_DB --local",
     "dev": "wrangler dev --local --ip 127.0.0.1",
     "test": "node --test tests/*.test.mjs",
     "check": "wrangler deploy --dry-run"

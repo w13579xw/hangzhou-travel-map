@@ -36,7 +36,7 @@ https://w13579xw.github.io/hangzhou-travel-map/
 
 ## 管理员和私人配置
 
-仓库提供独立的 Cloudflare Workers 入口，使用 D1 保存账号、收藏和相册索引，用 R2 存储用户发布的照片。
+线上后台由 Cloudflare Workers 提供。账号、收藏和相册索引保存在 D1 数据库 `DB` 中，用户上传的照片分块保存在独立的 D1 数据库 `PHOTOS_DB` 中。内置照片仍由 GitHub Pages 提供。
 
 在服务端以秘密变量设置 `MAP_ADMINS`，值为经过核实的账号在 `logins` 表中的 `owner`，多个编号用英文逗号分隔。未配置时无人获得管理权限。可选的 `MAP_PRIVATE_BASE` 为包含 `owner`、`name`、`lon`、`lat` 的 JSON，仅匹配账号可读取。不要提交任何真实配置。
 
@@ -74,9 +74,11 @@ npm run check
 
 ## 独立部署
 
-1. 在自己的 Cloudflare 账号创建 D1 数据库和 R2 存储桶。按实际资源修改 `wrangler.jsonc` 的数据库 ID 和资源名，绑定名保持 `DB`、`BUCKET`。
-2. 执行 `npx wrangler d1 migrations apply DB --remote` 后，执行 `npx wrangler deploy`。
+1. 在自己的 Cloudflare 账号创建两个 D1 数据库，将本地 `wrangler.jsonc` 中的示例数据库 ID 和名称替换为自己的。保留绑定名 `DB`、`PHOTOS_DB` 和各自的迁移目录。
+2. 先执行 `npx wrangler d1 migrations apply DB --remote` 和 `npx wrangler d1 migrations apply PHOTOS_DB --remote`，再执行 `npx wrangler deploy`。使用独立的静态前端时，可在本地配置中移除 `assets`，并将前端来源写入 `vars.MAP_WEB_ORIGIN`。更新后端代码需要单独部署 Worker。
 3. 使用 HTTPS 测试完整注册、登录、收藏、退出和照片发布。公开运营前请根据实际需求配置费用告警、注册防刷、内容审核与隐私告知。
+
+照片存储可选用 R2。若绑定 `BUCKET`，后台会优先使用该桶。已有照片需先迁移文件并核对相册索引，直接更换绑定不会搬移文件。
 
 ## 数据与素材
 

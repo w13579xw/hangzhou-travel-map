@@ -9,6 +9,10 @@
     "database_name": "hangzhou-travel-map",
     "database_id": "00000000-0000-4000-8000-000000000000",
     "migrations_dir": "drizzle"
-  }],
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "hangzhou-travel-photos" }]
+  }, {
+    "binding": "PHOTOS_DB",
+    "database_name": "hangzhou-travel-photos",
+    "database_id": "00000000-0000-4000-8000-000000000001",
+    "migrations_dir": "photo-migrations"
+  }]
 }
