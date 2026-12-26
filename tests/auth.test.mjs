@@ -50,7 +50,7 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  assert.equal(self.username,username)
  assert(!JSON.stringify(self).includes(email))
  assert(!JSON.stringify(self).includes(recovery))
- const library={wish:['鼓楼'],visited:[],want:[],trips:[]}
+ const library={wish:['鼓楼','云上·壹号驿站'],visited:['青山村'],want:['戴村仙女湖景区'],trips:[]}
  assert.equal((await call('cloud',{library,revision:0},account.cookie,self.owner)).status,200)
  await call('auth',{action:'logout'},account.cookie)
  assert.equal((await current(account.cookie)).logged,false)
@@ -152,7 +152,9 @@ test('直接注册、用户名或邮箱登录、恢复码重置与收藏隔离',
  assert.equal((await current(jar)).logged,false)
  const profile=await (await remote('cloud','GET',null,jar)).json()
  assert.equal(profile.owner,self.owner)
- assert.equal(profile.library.wish[0],'鼓楼')
+ assert.deepEqual(profile.library.wish,library.wish)
+ assert.deepEqual(profile.library.visited,library.visited)
+ assert.deepEqual(profile.library.want,library.want)
  const payload={library:profile.library,revision:profile.revision}
  assert.equal((await remote('cloud','POST',payload,jar,'https://other.invalid')).status,403)
  assert.equal((await remote('cloud','POST',payload,jar)).status,200)
